@@ -1,0 +1,40 @@
+{% extends "asset_layout.html" %}
+{% block title %}Asset details{% endblock %}
+{% block workspace %}
+<a href="/assets">← All assets</a><h1>{{ asset.identity }}</h1>
+<p class="sub">{{ {'ubuntu':'Ubuntu host','pc':'Host','web':'Website'}.get(asset.kind,'Asset') }} · Observation: {{ observed_at or 'Date not recorded' }}</p>
+<section><h2>Asset details</h2><div class="props">
+<div><small>Owner</small>{{ asset.owner or 'Unassigned' }}</div><div><small>Exposure</small>{{ asset.exposure|capitalize }}</div><div><small>Tags</small>{{ asset.tags|join(', ') or 'None' }}</div></div>
+{% if user.role in ['admin','analyst'] %}
+{% if saved %}<p role="status">Asset details saved.</p>{% endif %}
+<details><summary>Edit asset details</summary><form method="post" action="/assets/{{ asset.id }}/labels">
+<input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+<label>Owner<input name="owner" maxlength="120" value="{{ asset.owner or '' }}"></label>
+<label>Tags (comma-separated)<input name="tags" maxlength="1000" value="{{ asset.tags|join(', ') }}"></label>
+<label>Exposure<select name="exposure">{% for v in ['unknown','internal','external'] %}<option value="{{ v }}" {% if asset.exposure==v %}selected{% endif %}>{{ v|capitalize }}</option>{% endfor %}</select></label>
+<button>Save details</button></form></details>{% endif %}</section>
+{% if asset.kind=='ubuntu' %}
+<section><h2>Ubuntu security updates</h2><p><strong>{{ patches.label }}</strong> · Standard Ubuntu security repositories only.</p>
+<div class="props"><div><small>Ubuntu version</small>{{ os_info.version or 'Not recorded' }}</div><div><small>Running kernel</small>{{ os_info.running_kernel or 'Not recorded' }}</div><div><small>Index published</small>{{ patches.published or 'Unknown' }}</div></div>
+{% if not patches.known %}<p class="note">No usable package index was recorded. This is not a zero-update result.</p>{% elif patches.stale %}<p class="note">The package index was already stale when this observation was collected.</p>{% endif %}
+{% if patches.packages %}<h3>Packages with a newer security version</h3>
+{% for p in patches.packages %}<div class="entry"><strong>{{ p.package }}</strong><div><small>Installed</small>{{ p.installed }}</div><div><small>Security version</small>{{ p.security_version }}</div></div>{% endfor %}{% endif %}
+{% if patches.truncated %}<p>Showing the first 200 packages. The count includes all observed packages.</p>{% endif %}</section>
+<section><h2>Baseline checks</h2>
+{% for c in controls or [] %}<div class="entry"><strong>{{ c.id }}</strong><span>{{ {'open':'Deviation','pass':'Passed','not_assessed':'Not assessed'}[c.state] }}</span><span>Observed {{ c.observed if c.observed is not none else '—' }} · Expected {{ c.expected }}</span></div>{% endfor %}
+{% if notice %}<p class="note" role="status">{{ notice }}</p>{% endif %}
+{% if controls %}<h3>Download findings</h3><p class="sub">These downloads include measured baseline deviations, not the package update list.</p><div class="links">{% for fmt in ['pdf','xlsx','csv','json'] %}<a href="/api/ubuntu-evidence/{{ current|urlencode }}/export/{{ fmt }}">{{ fmt|upper }}</a>{% endfor %}</div>{% endif %}
+</section>
+{% else %}<section><h2>Assessment report</h2><a href="/{{ 'web-report' if asset.kind=='web' else 'report' }}/{{ current|urlencode }}/html">Open this report</a></section>
+{% if context %}<section><h2>Vulnerability intelligence</h2><p class="sub">Current reference data for up to 100 CVEs in this observation. It does not verify exposure on this asset.</p>
+{% for cve,entries in context.items() %}<details><summary>{{ cve }}</summary>{% for e in entries %}<div class="entry">
+<strong>{{ e.source }}</strong><span>{{ e.as_of }}{% if e.stale %} · stale snapshot{% endif %}</span><span>{% if e.source=='KEV' %}Listed in KEV{% elif e.source=='EPSS' %}EPSS probability: {{ e.details.probability }}{% elif e.source=='NVD' %}{{ e.details.cwe|join(', ') or 'No CWE recorded' }}{% for url in e.details.vendor_advisories if url.startswith('https://') %}<br><a href="{{ url }}" rel="noreferrer">Vendor advisory {{ loop.index }}</a>{% endfor %}{% endif %}</span></div>{% else %}<p>No reference snapshot available.</p>{% endfor %}</details>{% endfor %}</section>{% endif %}{% endif %}
+{% if choices and user.role in ['admin','analyst'] %}<section><h2>Track remediation</h2><p>Start a work item for a recorded finding. An existing item opens without creating a duplicate.</p>
+<form method="post" action="/assets/{{ asset.id }}/work"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="observation" value="{{ current }}">
+<label>Recorded finding<select name="finding">{% for finding in choices %}<option>{{ finding }}</option>{% endfor %}</select></label><button>Track finding</button></form></section>{% endif %}
+<section><h2>Observation history</h2>
+{% for sid,seen in history %}<div class="entry"><div>{{ seen or 'Date not recorded' }}</div><div>{% if sid == current %}Selected observation{% else %}<a href="?observation={{ sid|urlencode }}&amp;offset={{ offset }}">View observation</a>{% endif %}</div>
+{% if asset.kind=='ubuntu' and sid != current %}<a href="?observation={{ current|urlencode }}&amp;baseline={{ sid|urlencode }}&amp;offset={{ offset }}">Compare as baseline</a>{% endif %}</div>{% endfor %}
+<div class="links">{% if offset %}<a href="?observation={{ current|urlencode }}&amp;offset={{ [0,offset-20]|max }}">Newer observations</a>{% endif %}{% if next_offset %}<a href="?observation={{ current|urlencode }}&amp;offset={{ next_offset }}">Older observations</a>{% endif %}</div></section>
+{% if comparison %}<section><h2>Retest comparison</h2><p class="sub">These outcomes apply only to the two selected measurements.</p>{% for c in comparison %}<div class="entry"><strong>{{ c.id }}</strong><span>{{ c.outcome|replace('_',' ')|capitalize }}</span></div>{% endfor %}</section>{% endif %}
+{% endblock %}

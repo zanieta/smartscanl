@@ -71,6 +71,9 @@ stage=verify
 cmp VERSION /srv/candidate/VERSION
 for unit in postgresql nginx vulnsense.service vulnsense-sync.timer; do systemctl is-active --quiet "$unit"; done
 nginx -t
+if [[ $mode == fresh ]]; then
+    .venv/bin/python scripts/smoke_stack.py --env-file .env --base-url http://localhost
+fi
 curl -fsS --retry 10 --retry-all-errors http://localhost/login >/dev/null
 runuser -u vulnsense -- .venv/bin/python -m scripts.ubuntu_evidence | .venv/bin/python -c 'import json,sys; r=json.load(sys.stdin); assert r["os"]["id"]=="ubuntu" and r["os"]["running_kernel"] and r["security_updates"]["status"] in {"observed","stale_index"}'
 say "PASS installed version $(cat VERSION), database, Nginx, login, service, timer and collector"

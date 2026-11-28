@@ -12,30 +12,37 @@ window.VulnSense = (function () {
         return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
     }
 
-    async function loadAllScans() {
+    async function loadAllScans(strict = false) {
+        const read = async path => {
+            const response = await fetch(path);
+            if (!response.ok) throw new Error('Report data unavailable');
+            const body = await response.json();
+            if (!Array.isArray(body.scans)) throw new Error('Invalid report data');
+            return body;
+        };
         const out = [];
         try {
-            const host = await (await fetch('/api/scans')).json();
+            const host = await read('/api/scans');
             (host.scans || []).forEach(s => out.push({
                 ...s,
                 type: 'PC',
                 label: s.host || 'Unknown host',
                 subLabel: 'OS: ' + (s.os || 'Unknown'),
-                reportUrl: `/report/${s.scan_id}/html`,
-                pdfUrl: `/report/${s.scan_id}/pdf`,
+                reportUrl: `/report/${encodeURIComponent(s.scan_id)}/html`,
+                pdfUrl: `/report/${encodeURIComponent(s.scan_id)}/pdf`,
             }));
-        } catch (e) { /* endpoint may be empty */ }
+        } catch (e) { if (strict) throw e; }
         try {
-            const web = await (await fetch('/api/web-scans')).json();
+            const web = await read('/api/web-scans');
             (web.scans || []).forEach(s => out.push({
                 ...s,
                 type: 'WEB',
                 label: s.url || s.host || 'Unknown site',
                 subLabel: s.server || 'Web target',
-                reportUrl: `/web-report/${s.scan_id}/html`,
-                pdfUrl: `/web-report/${s.scan_id}/pdf`,
+                reportUrl: `/web-report/${encodeURIComponent(s.scan_id)}/html`,
+                pdfUrl: `/web-report/${encodeURIComponent(s.scan_id)}/pdf`,
             }));
-        } catch (e) { /* endpoint may be empty */ }
+        } catch (e) { if (strict) throw e; }
         return out;
     }
 

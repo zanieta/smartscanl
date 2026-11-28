@@ -1,0 +1,16 @@
+{% extends "asset_layout.html" %}
+{% block title %}Remediation work item{% endblock %}
+{% block workspace %}<a href="/remediation">← Remediation queue</a><h1>{{ item.finding }}</h1><p class="sub">{{ identity }}</p>
+<section><h2>Work item</h2><div class="props"><div><small>State</small>{{ states[item.state] }}</div><div><small>Assigned to</small>{{ owner }}</div><div><small>Due (UTC)</small>{{ item.due or 'No due date' }}</div></div>
+{% if item.source_scan %}<a href="/assets/{{ item.asset_id }}?observation={{ item.source_scan|urlencode }}">View supporting observation</a>{% else %}<p>Source report removed. The work history is retained.</p>{% endif %}
+<p class="sub">Only a comparable retest can verify the control. A status change or exception is not verification.</p></section>
+{% if candidates %}<section><h2>Verify with a retest</h2><p>Choose a later observation of the same installation. Missing measurements do not change the tracked state.</p>
+<form method="post" action="/remediation/{{ item.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="revision" value="{{ item.revision }}">
+<label>Comparison observation<select name="observation">{% for sid,at in candidates %}<option value="{{ sid }}">{{ at }} · {{ sid }}</option>{% endfor %}</select></label><button>Record retest</button></form></section>{% endif %}
+{% if user.role in ['admin','analyst'] and item.state!='verified_resolved' %}<section><h2>Update work item</h2><form method="post" action="/remediation/{{ item.id }}"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="revision" value="{{ item.revision }}">
+<label>State<select name="state">{% for key,title in manual.items() %}<option value="{{ key }}" {% if item.state==key %}selected{% endif %}>{{ title }}</option>{% endfor %}</select></label>
+<label>Due date<input name="due" type="date" value="{{ item.due or '' }}"></label>
+<label>Assignment<select name="take"><option value="false">Keep {{ owner }}</option><option value="true">Assign to me</option></select></label>
+<label>Customer-visible note (required for exceptions)<input name="note" maxlength="500"></label><button>Save update</button></form></section>{% endif %}
+<section><h2>Activity history</h2>{% for e,actor in events %}<div class="entry"><div><small>{{ e.recorded_at }}</small>{{ actor }}</div><div>{{ states[e.snapshot.state] }}<small>Due: {{ e.snapshot.due or 'No due date' }}</small></div><div>{{ e.snapshot.note or 'Work item updated' }}{% if e.snapshot.observation %}<small>Observation: {{ e.snapshot.observation }}</small>{% endif %}</div></div>{% endfor %}
+<div class="links">{% if offset %}<a href="?offset={{ [0,offset-30]|max }}">Newer changes</a>{% endif %}{% if more %}<a href="?offset={{ offset+30 }}">Older changes</a>{% endif %}</div></section>{% endblock %}

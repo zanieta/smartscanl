@@ -65,14 +65,20 @@
 <div class="page-head">
     <div>
         <h1 class="page-title">Dashboard</h1>
-        <div class="page-sub">Risks detected across all scans &nbsp;·&nbsp; <span id="total-label">0 total</span></div>
+        <div class="page-sub">Host and website report findings &nbsp;·&nbsp; <span id="total-label">Loading…</span></div>
     </div>
-    <div style="display:flex; gap:0.6rem;">
+    {% if user.role in ['admin','analyst'] %}<div style="display:flex; flex-wrap:wrap; gap:0.6rem;">
         <a href="/pc" class="btn btn-ghost">+ PC Scan</a>
         <a href="/web" class="btn">+ Web Scan</a>
-    </div>
+    </div>{% endif %}
 </div>
 
+<h2 class="section">Asset and remediation overview</h2>
+<div class="tiles">
+{% for label,number,path in [('Recorded assets',metrics.assets,'/assets'),('Ubuntu hosts',metrics.ubuntu,'/assets'),('Tracked findings',metrics.tracked,'/remediation'),('Awaiting retest',metrics.awaiting,'/remediation'),('Overdue',metrics.overdue,'/remediation?overdue=true')] %}
+<a href="{{ path }}" class="tile"><span class="t-label">{{ label }}</span><span class="t-num">{{ number }}</span></a>
+{% endfor %}</div>
+<h2 class="section">Findings in host and website reports</h2>
 <div class="tiles">
     <div class="tile t-critical"><span class="t-label">Critical</span><span class="t-num" id="c-critical">0</span></div>
     <div class="tile t-high"><span class="t-label">High</span><span class="t-num" id="c-high">0</span></div>
@@ -112,7 +118,15 @@
 <script src="/static/app.js"></script>
 <script>
 (async function () {
-    const scans = await VulnSense.loadAllScans();
+    let scans;
+    try {
+        scans = await VulnSense.loadAllScans(true);
+    } catch {
+        document.getElementById('total-label').textContent = 'Report data unavailable';
+        for (const key of ['critical','high','medium','low','accepted']) document.getElementById('c-'+key).textContent='—';
+        for (const key of ['recent-scans','recent-risks','client-board']) document.getElementById(key).textContent='Report data unavailable. Reload to try again.';
+        return;
+    }
     const sev = VulnSense.tally(scans);
     // Recent risks = open findings only (accepted ones drop out of the list)
     const risks = [];
@@ -153,7 +167,8 @@
         rkEl.innerHTML = '<div class="empty-state"><div class="big">No risks detected</div>Findings from your scans will appear here.</div>';
     } else {
         rkEl.innerHTML = risks.slice(0, 6).map(r => {
-            const k = String(r.finding.severity || 'unknown').toLowerCase();
+            const raw = String(r.finding.severity || 'unknown').toLowerCase();
+            const k = ['critical','high','medium','low'].includes(raw) ? raw : 'unknown';
             return `
             <a class="row" href="${r.scan.reportUrl}">
                 <span class="badge sev-${k}"><span class="d"></span>${VulnSense.cap(k)}</span>

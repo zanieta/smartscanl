@@ -1,0 +1,181 @@
+import os
+import secrets
+import socket
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from test_customer_isolation import tenant_env
+
+
+@pytest.fixture
+def workspace(tenant_env):
+    from scanner.ubuntu_evidence import PROFILE
+    from db import store
+    client,user,local,main = tenant_env
+    with local() as db:
+        for i,org,host,state in [(1,1,"node-a","0"),(2,1,"node-a","1"),(3,2,"node-b","1")]:
+            store.persist_scan(db,dict(scan_id=f"obs-{i}",created_at=f"2026-01-0{i}T00:00:00Z",
+                profile=PROFILE,host=host,installation="b"*64,
+                controls=[dict(id="fs.protected_symlinks",expected="1",observed=state,
+                               status="pass" if state=="1" else "deviation")],
+                os={"version":"24.04","running_kernel":"6.8-test"},
+                security_updates={"status":"stale_index","index_published_at":"2025-12-01","count":1,
+                    "packages":[dict(package="fixture-package",installed="1.0",security_version="1.1")]} if i!=1 else {}),
+                "ubuntu",client_id=org)
+    aid=client.get("/api/assets").json()["assets"][0]["id"]
+    return client,user,main,"/assets/"+aid
+
+
+def test_workspace_scopes_latest_and_history(workspace):
+    client,user,main,path=workspace
+    listing=client.get("/assets")
+    assert "node-a" in listing.text and "node-b" not in listing.text
+    assert "1 pending · stale index" in listing.text
+    detail=client.get(path)
+    assert detail.status_code==200 and "fixture-package" in detail.text and "6.8-test" in detail.text
+    assert "Edit asset details" not in detail.text and "no-store" in detail.headers["cache-control"]
+    assert "Not assessed" in client.get(path+"?observation=obs-1").text
+    assert "Verified resolved" in client.get(path+"?baseline=obs-1").text
+    assert client.get(path+"?observation=obs-3").status_code==404
+    assert client.get(path+"?baseline=obs-3").status_code==404
+    user.id=3
+    assert client.get(path).status_code==404
+
+
+def test_workspace_permissions_and_csrf(workspace):
+    client,user,_,path=workspace
+    form={"owner":"Operations","tags":"server, server","exposure":"internal"}
+    assert client.post(path+"/labels",data=form).status_code==403
+    user.id,user.role=4,"analyst"
+    token=client.headers.pop("X-CSRF-Token")
+    assert client.post(path+"/labels",data=form).status_code==403
+    assert client.post(path+"/labels",data={**form,"csrf_token":token}).status_code==303
+    assert "Operations" in client.get(path).text
+    user.id=5
+    assert client.post(path+"/labels",data={**form,"csrf_token":token}).status_code==404
+    assert "No assets on this page" in client.get("/assets").text
+
+
+def test_work_queue_scoped_idempotent_audited(workspace):
+    client,user,_,asset=workspace
+    start=asset+"/work"
+    evidence={"observation":"obs-1","finding":"fs.protected_symlinks"}
+    assert client.post(start,data=evidence).status_code==403
+    user.id,user.role=4,"analyst"
+    assert client.post(start,data={**evidence,"observation":"obs-2"}).status_code==422
+    assert client.post(start,data={**evidence,"observation":"obs-3"}).status_code==404
+    path=client.post(start,data=evidence).headers["location"]
+    assert client.post(start,data=evidence).headers["location"]==path
+    assert client.get(path).text.count("Tracking started")==1
+    data={"revision":1,"state":"awaiting_retest","due":"2020-01-01","note":"Waiting for change window"}
+    token=client.headers.pop("X-CSRF-Token")
+    assert client.post(path,data=data).status_code==403
+    client.headers["X-CSRF-Token"]=token
+    assert client.post(path,data=data).status_code==303
+    assert client.post(path,data=data).status_code==409
+    assert "fs.protected_symlinks" in client.get("/remediation?overdue=true").text
+    assert "node-a" in client.get("/remediation/export/progress.csv?overdue=true").text
+    assert "Asset and remediation overview" in client.get("/").text
+    exc={**data,"revision":2,"state":"exception","note":""}
+    assert client.post(path,data=exc).status_code==422
+    assert client.post(path,data={**exc,"note":"Time-limited change freeze"}).status_code==303
+    assert "fs.protected_symlinks" not in client.get("/remediation?overdue=true").text
+    user.id,user.role=2,"customer"
+    assert "Time-limited change freeze" in client.get(path).text
+    assert client.post(path,data=data).status_code==403
+    user.id=3
+    assert client.get(path).status_code==404 and "fs.protected_symlinks" not in client.get("/remediation").text
+    assert "node-a" not in client.get("/remediation/export/progress.csv").text
+
+
+def test_only_comparable_evidence_closes_or_reopens_work(workspace,tenant_env):
+    import json
+    from db import store
+    from db.models import Scan
+    client,user,_,asset=workspace
+    user.id,user.role=4,"analyst"
+    path=client.post(asset+"/work",data={"observation":"obs-1","finding":"fs.protected_symlinks"}).headers["location"]
+    assert client.post(path,data={"revision":1,"state":"verified_resolved"}).status_code==422
+    def verify(n,sid):
+        return client.post(path+"/verify",data={"revision":n,"observation":sid}).status_code
+    assert verify(1,"obs-3")==404 and verify(1,"obs-1")==409
+    assert verify(1,"obs-2")==303 and verify(2,"obs-2")==409
+    with tenant_env[2]() as db:
+        for num,controls in [(4,[]),(5,None)]:
+            r=json.loads(db.get(Scan,"obs-1").payload)
+            if controls is not None: r["controls"]=controls
+            r.update(scan_id=f"obs-{num}",created_at=f"2026-01-0{num}T00:00:00Z")
+            store.persist_scan(db,r,"ubuntu",client_id=1)
+    assert verify(2,"obs-4")==303
+    page=client.get(path).text
+    assert "Retest recorded: not verified" in page and "Verified resolved" in page
+    assert verify(3,"obs-5")==303 and "Reopened" in client.get(path).text
+    user.id,user.role=2,"customer"
+    assert verify(4,"obs-5")==403
+
+
+@pytest.mark.skipif(os.getenv("RUN_CONSOLE_BROWSER")!="1",reason="Opt-in local Ubuntu browser acceptance")
+def test_workspace_browser(workspace,tmp_path):
+    import uvicorn
+    from playwright.sync_api import sync_playwright
+    _,user,main,asset=workspace
+    nonce=secrets.token_hex(32)
+    async def fixture_app(scope,receive,send):
+        if (scope["type"]!="http" or scope["method"] not in ("GET","POST") or
+                not scope["path"].startswith(("/assets","/static/","/remediation","/api/ubuntu-evidence/")) or
+                dict(scope["headers"]).get(b"x-qa")!=nonce.encode()):
+            await send({"type":"http.response.start","status":403,"headers":[]})
+            await send({"type":"http.response.body","body":b""})
+            return
+        await main.app(scope,receive,send)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        base=f"http://127.0.0.1:{sock.getsockname()[1]}"
+        server=uvicorn.Server(uvicorn.Config(fixture_app,lifespan="off",log_level="error"))
+        worker=threading.Thread(target=server.run,kwargs={"sockets":[sock]},daemon=True)
+        worker.start()
+        try:
+            for _ in range(100):
+                if server.started: break
+                time.sleep(.05)
+            assert server.started
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch()
+                page=browser.new_page(extra_http_headers={"x-qa":nonce})
+                errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
+                page.on("requestfailed",lambda r:errors.append(r.url))
+                page.on("response",lambda r:errors.append(str(r.status)) if r.status>=400 else None)
+                for width in [375,768,1280,1440]:
+                    page.set_viewport_size({"width":width,"height":900})
+                    page.goto(base+"/assets")
+                    if width==375:
+                        page.get_by_role("button",name="Menu").click()
+                        page.get_by_role("link",name="Assets",exact=True).click()
+                    page.get_by_role("link",name="node-a").click()
+                    assert page.get_by_text("fixture-package",exact=True).is_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    page.get_by_role("link",name="Compare as baseline").click()
+                    assert page.get_by_text("Verified resolved",exact=True).is_visible()
+                    page.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"assets-{width}.png"))
+                user.id,user.role=4,"analyst"
+                page.goto(base+asset+"?observation=obs-1")
+                page.get_by_role("button",name="Track finding").click()
+                page.get_by_label("Due date").fill("2020-01-01")
+                page.get_by_label("Customer-visible note",exact=False).fill("Change window booked")
+                page.get_by_role("button",name="Save update").click()
+                page.get_by_text("Change window booked",exact=True).wait_for(timeout=5000)
+                page.get_by_role("link",name="Remediation queue",exact=False).click()
+                page.get_by_role("link",name="Overdue only").click()
+                assert page.get_by_text("fs.protected_symlinks",exact=True).is_visible()
+                page.get_by_role("link",name="fs.protected_symlinks").click()
+                page.get_by_role("button",name="Record retest").click()
+                page.get_by_text("Retest recorded: verified resolved",exact=False).first.wait_for()
+                assert not errors,errors
+                browser.close()
+        finally:
+            server.should_exit=True
+            worker.join(timeout=5)

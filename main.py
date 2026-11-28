@@ -340,9 +340,12 @@ async def totp_verify_submit(request: Request, code: str = Form(...), csrf_token
 # ===================== dashboard / scanners (login required) =====================
 
 @app.get("/", response_class=HTMLResponse)
-async def get_dashboard(request: Request):
+def get_dashboard(request: Request):
+    from db.remediation import dashboard_counts
     user = require_user(request)
-    return _page(request, "overview.html", "dashboard", user)
+    with SessionLocal() as db:
+        metrics=dashboard_counts(db,user,datetime.now(timezone.utc).date())
+    return _page(request, "overview.html", "dashboard", user, metrics=metrics)
 
 
 @app.get("/pc", response_class=HTMLResponse)
@@ -973,6 +976,16 @@ def asset_inventory(after: str = Query("",max_length=64), limit: int = Query(50,
         return inventory.listed(db,user,after,limit)
 
 
+@app.get("/assets", response_class=HTMLResponse)
+def assets_page(request: Request, after: str = Query("", max_length=64)):
+    from reports.asset_workspace import latest_patch_counts
+    user = require_user(request)
+    with SessionLocal() as db:
+        page = inventory.listed(db, user, after, 30)
+        counts = latest_patch_counts(db, user, [a["id"] for a in page["assets"] if a["kind"] == "ubuntu"])
+    return _page(request, "assets.html", "assets", user, page=page, counts=counts)
+
+
 def _scoped_asset(db,user,asset_id):
     asset=db.query(Asset).filter(Asset.id==asset_id,store.client_scope(Asset.client_id,user),
                                  db.query(AssetObservation).filter_by(asset_id=asset_id).exists()).first()
@@ -985,6 +998,11 @@ def _scoped_asset(db,user,asset_id):
 def label_asset(asset_id: str, labels: AssetLabels, request: Request, user: User = Depends(require_user_api)):
     _require_operator(user)
     _check_csrf(request)
+    _save_asset_labels(asset_id, labels, user)
+    return {"ok":True}
+
+
+def _save_asset_labels(asset_id, labels, user):
     tags=sorted({v.strip() for v in labels.tags if v.strip()})
     if any(len(v)>48 for v in tags):
         raise HTTPException(422,"Tags must be 48 characters or shorter.")
@@ -994,7 +1012,33 @@ def label_asset(asset_id: str, labels: AssetLabels, request: Request, user: User
         asset.tags=tags
         asset.exposure=labels.exposure
         db.commit()
-    return {"ok":True}
+
+
+@app.post("/assets/{asset_id}/labels")
+def asset_label_form(asset_id: str, request: Request, owner: str = Form("", max_length=120),
+                     tags: str = Form("", max_length=1000),
+                     exposure: Literal["unknown","internal","external"] = Form("unknown"),
+                     csrf_token: str = Form("")):
+    user = require_user(request)
+    _require_operator(user)
+    _check_csrf(request, csrf_token)
+    values = [s.strip() for s in tags.split(",") if s.strip()]
+    if len(values) > 20:
+        raise HTTPException(422, "Use at most 20 tags.")
+    _save_asset_labels(asset_id, AssetLabels(owner=owner, tags=values, exposure=exposure), user)
+    return RedirectResponse(f"/assets/{asset_id}?saved=1", status_code=303)
+
+
+@app.get("/assets/{asset_id}", response_class=HTMLResponse)
+def asset_detail_page(asset_id: str, request: Request, observation: str = Query("", max_length=128),
+                      baseline: str = Query("", max_length=128), offset: int = Query(0, ge=0),
+                      saved: bool = False):
+    from reports.asset_workspace import detail
+    user = require_user(request)
+    with SessionLocal() as db:
+        asset = _scoped_asset(db, user, asset_id)
+        data = detail(db, user, asset, observation, baseline, offset)
+        return _page(request, "asset_detail.html", "assets", user, asset=asset, saved=saved, **data)
 
 
 @app.get("/api/assets/{asset_id}/history")
@@ -1014,6 +1058,101 @@ def asset_history(asset_id: str, offset: int = Query(0,ge=0), limit: int = Query
                 "observations":[{"scan_id":r.scan_id,"observed_at":r.seen_at,"services":r.services,
                                  "findings":r.findings,"uncertain_count":r.uncertain_count} for r in rows[:limit]],
                 "next_offset":offset+limit if len(rows)>limit else None}
+
+
+@app.post("/assets/{asset_id}/work")
+def start_asset_work(asset_id: str, request: Request, observation: str = Form(...,max_length=128),
+                     finding: str = Form(...,max_length=128), csrf_token: str = Form("")):
+    from reports.asset_workspace import detail
+    from db import remediation
+    user=require_user(request)
+    _require_operator(user)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db:
+        asset=_scoped_asset(db,user,asset_id)
+        data=detail(db,user,asset,observation,"",0)
+        identity=data["choices"].get(finding)
+        if not identity:
+            raise HTTPException(422,"Select a recorded finding from this observation.")
+        key=remediation.begin(db,asset,observation,finding,identity,user)
+    return RedirectResponse("/remediation/"+key,status_code=303)
+
+
+@app.get("/remediation",response_class=HTMLResponse)
+def remediation_queue(request: Request, offset: int = Query(0,ge=0), overdue: bool = False):
+    from db import remediation as r
+    user=require_user(request)
+    today=datetime.now(timezone.utc).date()
+    with SessionLocal() as db:
+        rows=r.queue_rows(db,user,today,overdue).offset(offset).limit(31).all()
+        return _page(request,"remediation.html","remediation",user,rows=rows[:30],more=len(rows)>30,
+                     offset=offset,overdue=overdue,today=today,states=r.STATES)
+
+
+@app.get("/remediation/export/progress.csv")
+def remediation_csv(request: Request, offset: int = Query(0,ge=0), overdue: bool = False):
+    import csv
+    import io
+    from db import remediation as r
+    user=require_user(request)
+    today=datetime.now(timezone.utc).date()
+    out=io.StringIO(newline="")
+    writer=csv.writer(out)
+    writer.writerow(("Asset","Finding","State","Assigned to","Due (UTC)","Overdue"))
+    def cell(value):
+        text=str(value)
+        return "'"+text if text.lstrip().startswith(("=","+","-","@")) or text.startswith(("\t","\r","\n")) else text
+    with SessionLocal() as db:
+        for task,identity,owner in r.queue_rows(db,user,today,overdue).offset(offset).limit(30):
+            writer.writerow([cell(value) for value in (identity,task.finding,r.STATES[task.state],owner,
+                task.due or "","Yes" if task.due and task.due<today and task.state not in r.INACTIVE else "No")])
+    return Response(out.getvalue(),media_type="text/csv",headers={"Content-Disposition":
+        'attachment; filename="remediation-progress-page.csv"', "X-Content-Type-Options":"nosniff"})
+
+
+@app.get("/remediation/{key}",response_class=HTMLResponse)
+def remediation_detail(key: str, request: Request, offset: int = Query(0,ge=0)):
+    from db import remediation as r
+    user=require_user(request)
+    with SessionLocal() as db:
+        item=r.query(db,user).filter(r.Task.id==key).first()
+        if item is None:
+            raise HTTPException(404,"Work item not found")
+        events=(db.query(r.Event,User.username).join(User,User.id==r.Event.actor_id)
+                .filter(r.Event.task_id==key).order_by(r.Event.id.desc()).offset(offset).limit(31).all())
+        candidates=[]
+        if item.source_scan and db.get(Asset,item.asset_id).kind=="ubuntu" and user.role in ("admin","analyst"):
+            candidates=(r.retest_rows(db,user,item.asset_id).filter(store.Scan.scan_id!=item.source_scan)
+                        .with_entities(store.Scan.scan_id,store.Scan.created_at)
+                        .order_by(store.Scan.created_at.desc(),store.Scan.scan_id.desc()).limit(30).all())
+        return _page(request,"remediation_detail.html","remediation",user,item=item,candidates=candidates,manual=r.MANUAL,
+                     identity=db.get(Asset,item.asset_id).identity,owner=db.get(User,item.assignee).username,
+                     states=r.STATES,events=events[:30],more=len(events)>30,offset=offset)
+
+
+@app.post("/remediation/{key}")
+def update_remediation(key: str, request: Request, revision: int = Form(...,ge=1),
+                       state: str = Form(...,max_length=32), due: str = Form("",max_length=10),
+                       take: bool = Form(False), note: str = Form("",max_length=500),csrf_token: str = Form("")):
+    from db import remediation as r
+    user=require_user(request)
+    _require_operator(user)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db:
+        r.edit(db,user,key,revision,state,due,take,note)
+    return RedirectResponse("/remediation/"+key,status_code=303)
+
+
+@app.post("/remediation/{key}/verify")
+def verify_remediation(key: str, request: Request, revision: int = Form(...,ge=1),
+                       observation: str = Form(...,max_length=128), csrf_token: str = Form("")):
+    from db import remediation as r
+    user=require_user(request)
+    _require_operator(user)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db:
+        r.verify(db,user,key,revision,observation)
+    return RedirectResponse("/remediation/"+key,status_code=303)
 
 
 @app.get("/api/ubuntu-evidence/{scan_id}")

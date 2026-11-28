@@ -1,0 +1,9 @@
+{% extends "asset_layout.html" %}
+{% block title %}Remediation{% endblock %}
+{% block workspace %}<h1>Remediation</h1><p class="sub">Work items created from recorded findings in your organization scope.</p>
+<div class="links"><a href="/remediation">All work</a><a href="/remediation?overdue=true">Overdue only</a><a href="/remediation/export/progress.csv?offset={{ offset }}&amp;overdue={{ overdue|lower }}">Download this page (CSV)</a></div>
+<section><h2>{{ 'Overdue work' if overdue else 'Tracked findings' }}</h2>
+{% for task,identity,owner in rows %}<div class="entry"><div><small>{{ identity }}</small><a href="/remediation/{{ task.id }}">{{ task.finding }}</a></div>
+<div><small>{{ owner }}</small>{{ states[task.state] }}</div><div><small>Due (UTC)</small>{{ task.due or 'No due date' }}{% if task.due and task.due < today and task.state not in ('exception','verified_resolved') %} · Overdue{% endif %}</div></div>
+{% else %}<p>No {{ 'overdue ' if overdue else '' }}work items on this page.</p><a href="/assets">Review asset evidence</a>{% endfor %}
+<div class="links">{% if offset %}<a href="?offset={{ [0,offset-30]|max }}&amp;overdue={{ overdue|lower }}">Previous page</a>{% endif %}{% if more %}<a href="?offset={{ offset+30 }}&amp;overdue={{ overdue|lower }}">Next page</a>{% endif %}</div></section>{% endblock %}

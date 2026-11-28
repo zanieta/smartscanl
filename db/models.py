@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, Boolean, Text, JSON
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, Boolean, Text, JSON, Date
 from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
@@ -236,3 +236,25 @@ class CVEContext(Base):
     source = Column(String, primary_key=True)
     as_of = Column(String, nullable=False)
     details = Column(JSON, nullable=False)
+
+
+class RemediationTask(Base):
+    __tablename__ = "remediation_tasks"
+    id = Column(String(64), primary_key=True)
+    asset_id = Column(String(64), ForeignKey("assets.id"), nullable=False, index=True)
+    finding = Column(String(128), nullable=False)
+    source_scan = Column(String, ForeignKey("scans.scan_id", ondelete="SET NULL"))
+    last_retest_at = Column(String, nullable=True)
+    assignee = Column(Integer, ForeignKey("users.id"), nullable=False)
+    due = Column(Date, index=True)
+    state = Column(String(32), nullable=False)
+    revision = Column(Integer, nullable=False)
+
+
+class RemediationEvent(Base):
+    __tablename__ = "remediation_events"
+    id = Column(Integer, primary_key=True)
+    task_id = Column(String(64), ForeignKey("remediation_tasks.id"), nullable=False, index=True)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    recorded_at = Column(String, default=_now, nullable=False)
+    snapshot = Column(JSON, nullable=False)

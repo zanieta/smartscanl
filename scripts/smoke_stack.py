@@ -93,6 +93,8 @@ def main() -> int:
                 "/login", data={"username": breakglass_username, "password": breakglass_password,
                                 "csrf_token": form_token(bg_client.get("/login"))})
             home = bg_client.get("/")
+            assets = bg_client.get("/assets")
+            queue = bg_client.get("/remediation")
     except (httpx.HTTPError, RuntimeError) as exc:
         print(f"Smoke test failed: {exc}", file=sys.stderr)
         return 1
@@ -115,6 +117,8 @@ def main() -> int:
         "breakglass authenticated home": (
             breakglass_login.status_code == 303 and home.status_code == 200
         ),
+        "installed asset inventory": assets.status_code == 200 and "Asset inventory" in assets.text,
+        "installed remediation queue": queue.status_code == 200 and "Tracked findings" in queue.text,
         "static logo": logo.status_code == 200,
     }
     for name, passed in checks.items():

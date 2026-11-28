@@ -1,0 +1,13 @@
+{% extends "asset_layout.html" %}
+{% block title %}Assets{% endblock %}
+{% block workspace %}
+<h1>Assets</h1><p class="sub">Recorded hosts and websites in your organization scope. Opening an asset does not start a scan.</p>
+<section><h2>Asset inventory</h2>
+{% for a in page.assets %}
+<div class="entry"><div><small>{{ {'ubuntu':'Ubuntu host','pc':'Host','web':'Website'}.get(a.kind,'Asset') }}</small><a href="/assets/{{ a.id }}">{{ a.identity }}</a></div>
+<div><small>Last observation</small>{{ a.last_seen or 'Not recorded' }}</div>
+<div><small>{{ 'Security updates at observation' if a.kind=='ubuntu' else 'Saved reports' }}</small>{{ counts.get(a.id,'Not assessed') if a.kind=='ubuntu' else a.reports }}</div></div>
+{% else %}<p>No assets on this page. Assets appear after a report is recorded for your organization.</p>{% endfor %}
+<div class="links">{% if request.query_params.get('after') %}<a href="/assets">First page</a>{% endif %}{% if page.next %}<a href="/assets?after={{ page.next }}">Next assets</a>{% endif %}</div>
+</section>
+{% endblock %}
