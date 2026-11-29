@@ -340,7 +340,27 @@ async def totp_verify_submit(request: Request, code: str = Form(...), csrf_token
 # ===================== dashboard / scanners (login required) =====================
 
 @app.get("/", response_class=HTMLResponse)
-def get_dashboard(request: Request):
+def get_dashboard(request: Request, kind: Literal["all","pc","web","ubuntu"]="all"):
+    from reports.dashboard import overview
+    from sqlalchemy.exc import SQLAlchemyError
+    user = require_user(request)
+    try:
+        with SessionLocal() as db:
+            data = overview(db,user,datetime.now(timezone.utc).date(),kind)
+            return _page(request,"security_overview.html","dashboard",user,**data)
+    except SQLAlchemyError:
+        logging.getLogger(__name__).exception("Dashboard database read failed")
+        return HTMLResponse("Dashboard data is unavailable. Please retry.",status_code=503)
+
+
+@app.get("/static-dashboard/{name}")
+def dashboard_styles(name: Literal["style.css","dashboard.css","icon.svg"]):
+    from fastapi.responses import FileResponse
+    return FileResponse("security360/app/"+name)
+
+
+@app.get("/dashboard/reports", response_class=HTMLResponse)
+def report_breakdown(request: Request):
     from db.remediation import dashboard_counts
     user = require_user(request)
     with SessionLocal() as db:

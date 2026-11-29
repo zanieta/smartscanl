@@ -1,6 +1,8 @@
 # DE-Webnet Security360 — Ubuntu console scope
 
-The installed FastAPI console uses the existing PostgreSQL database and Nginx service. The separate Next.js demonstration is not required for the following workflow.
+The signed-in home page serves the Security360 overview using the approved dashboard styles and the existing PostgreSQL database. It is rendered by FastAPI behind Nginx; Ubuntu does not need Node.js or a second port. The separate Next.js sample is not installed as a service. No sample or fallback counts appear on the signed-in dashboard.
+
+The four workspace totals cover all organization-visible assets and work. The assessment filter applies only to the evidence panels, which summarize the latest 100 indexed observations in the selected scope; repeated CVE sightings are not distinct open cases. Ubuntu baseline cases appear as tracked work, not as CVEs. The upgrade indexes eligible historical reports without assigning a customer. The prior report breakdown remains under /dashboard/reports.
 
 1. Sign in, open **Assets**, and select a host or website. Lists, detail, history and downloads use current organization membership. Unassigned records remain internal.
 2. For Ubuntu, record an observation using the trusted local collector described in [Ubuntu evidence](UBUNTU-EVIDENCE.md). Inspect package versions, index publication time, baseline checks and prior observations. A missing index is not a zero-update result. Package updates are not automatically CVE findings.
@@ -11,7 +13,7 @@ The installed FastAPI console uses the existing PostgreSQL database and Nginx se
 
 ## Deployment
 
-The existing schema initializer creates two additive tables, `remediation_tasks` and `remediation_events`. No new runtime dependency, timer, external service or environment variable is required. No historical item is automatically assigned, accepted or closed. Historical host/web scans without an asset observation can be indexed with the existing `scripts.backfill_assets` command. If a source report is deleted, the task and activity remain but the report link is removed.
+The schema initializer creates two additive tables, `remediation_tasks` and `remediation_events`. No new runtime dependency, timer, external service or environment variable is required. No historical item is automatically assigned, accepted or closed. The updater runs `scripts.backfill_assets`; this is repeatable. If a source report is deleted, the task and activity remain but the report link is removed.
 
 ## Release boundary
 

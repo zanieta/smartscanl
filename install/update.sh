@@ -111,6 +111,7 @@ runuser -u vulnsense -- .venv/bin/python -m pip install -r requirements.txt
 runuser -u vulnsense -- .venv/bin/python -c 'from db.session import init_db; init_db()'
 runuser -u vulnsense -- .venv/bin/python -m scripts.add_2fa_columns
 runuser -u vulnsense -- .venv/bin/python -m scripts.add_cpe_match_criteria
+runuser -u vulnsense -- .venv/bin/python -m scripts.backfill_assets
 # Existing systemd and nginx configuration is intentionally not replaced.
 systemctl start vulnsense.service
 HEALTHY=0

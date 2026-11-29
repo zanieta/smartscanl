@@ -93,6 +93,7 @@ def main() -> int:
                 "/login", data={"username": breakglass_username, "password": breakglass_password,
                                 "csrf_token": form_token(bg_client.get("/login"))})
             home = bg_client.get("/")
+            dashboard_css = bg_client.get("/static-dashboard/dashboard.css")
             assets = bg_client.get("/assets")
             queue = bg_client.get("/remediation")
     except (httpx.HTTPError, RuntimeError) as exc:
@@ -118,6 +119,8 @@ def main() -> int:
             breakglass_login.status_code == 303 and home.status_code == 200
         ),
         "installed asset inventory": assets.status_code == 200 and "Asset inventory" in assets.text,
+        "signed-in Security360 dashboard": "<h1>Security overview</h1>" in home.text and "Remediation work" in home.text,
+        "installed Security360 layout": dashboard_css.status_code == 200 and ".panels" in dashboard_css.text,
         "installed remediation queue": queue.status_code == 200 and "Tracked findings" in queue.text,
         "static logo": logo.status_code == 200,
     }

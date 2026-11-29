@@ -1,4 +1,5 @@
 import os
+import re
 import secrets
 import socket
 import threading
@@ -116,15 +117,32 @@ def test_only_comparable_evidence_closes_or_reopens_work(workspace,tenant_env):
     assert verify(4,"obs-5")==403
 
 
+def test_dashboard_scoped_observations_and_filters(workspace,tenant_env):
+    from db import store
+    client,user,_,_=workspace
+    with tenant_env[2]() as db:
+        for org,host in [(1,"visible.example"),(2,"private.example")]:
+            store.persist_scan(db,dict(scan_id=f"dashboard-{org}",host=host,created_at="2026-11-29T01:00:00Z",
+                findings=[dict(cve_id="CVE-2026-1234",severity="High"),
+                          dict(cve_id="CVE-2026-9999",severity="High",match_status="uncertain")]),"pc",client_id=org)
+    home=client.get("/").text
+    assert "visible.example" in home and "private.example" not in home and "node-b" not in home
+    assert "1 recorded CVE observations" in home and "CVE-2026-9999" not in home
+    assert "CVE-2026-1234" not in client.get("/?kind=ubuntu").text
+    assert client.get("/?kind=invalid").status_code==422
+    user.id=5
+    assert "No indexed observations" in client.get("/").text
+
+
 @pytest.mark.skipif(os.getenv("RUN_CONSOLE_BROWSER")!="1",reason="Opt-in local Ubuntu browser acceptance")
-def test_workspace_browser(workspace,tmp_path):
+def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
     import uvicorn
     from playwright.sync_api import sync_playwright
     _,user,main,asset=workspace
     nonce=secrets.token_hex(32)
     async def fixture_app(scope,receive,send):
         if (scope["type"]!="http" or scope["method"] not in ("GET","POST") or
-                not scope["path"].startswith(("/assets","/static/","/remediation","/api/ubuntu-evidence/")) or
+                (scope["path"] not in ("/","/login","/2fa/verify") and not scope["path"].startswith(("/assets","/static/","/static-dashboard/","/remediation","/api/ubuntu-evidence/"))) or
                 dict(scope["headers"]).get(b"x-qa")!=nonce.encode()):
             await send({"type":"http.response.start","status":403,"headers":[]})
             await send({"type":"http.response.body","body":b""})
@@ -174,6 +192,38 @@ def test_workspace_browser(workspace,tmp_path):
                 page.get_by_role("link",name="fs.protected_symlinks").click()
                 page.get_by_role("button",name="Record retest").click()
                 page.get_by_text("Retest recorded: verified resolved",exact=False).first.wait_for()
+                # Use the real two-factor sign-in and a new browser session for dashboard acceptance.
+                import auth, pyotp
+                from db.models import User
+                local=tenant_env[2]
+                monkeypatch.setattr(auth,"SessionLocal",local)
+                monkeypatch.setattr(auth,"current_user",main.current_user)
+                pw,secret=secrets.token_urlsafe(32),pyotp.random_base32()
+                with local() as db:
+                    person=db.get(User,2)
+                    person.password_hash=auth.hash_password(pw)
+                    person.totp_secret=secret
+                    db.commit()
+                page.context.clear_cookies()
+                assert page.request.get(base+"/",max_redirects=0).status==303
+                for path,fields,expected in [("/login",{"username":"u2","password":pw},"/2fa/verify"),
+                                              ("/2fa/verify",{},"/")]:
+                    token=re.search(r'name="csrf_token" value="([^"]+)"',page.request.get(base+path).text()).group(1)
+                    if not fields: fields={"code":pyotp.TOTP(secret).now()}
+                    response=page.request.post(base+path,form={**fields,"csrf_token":token},max_redirects=0)
+                    assert response.status==303 and response.headers["location"]==expected
+                for width in (375,768,1280,1440):
+                    page.set_viewport_size({"width":width,"height":900})
+                    page.goto(base+"/")
+                    assert page.get_by_role("heading",name="Security overview").is_visible()
+                    assert page.get_by_role("link",name="Recorded assets 1 Hosts and websites").is_visible()
+                    assert "node-b" not in page.locator("body").inner_text()
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                    page.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"dashboard-{width}.png"))
+                page.get_by_role("link",name="fs.protected_symlinks",exact=True).click()
+                assert page.get_by_text("Verified resolved",exact=True).first.is_visible()
+                page.get_by_role("link",name="View supporting observation").click()
+                assert page.get_by_role("heading",name="node-a").is_visible()
                 assert not errors,errors
                 browser.close()
         finally:

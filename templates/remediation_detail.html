@@ -1,7 +1,7 @@
 {% extends "asset_layout.html" %}
 {% block title %}Remediation work item{% endblock %}
 {% block workspace %}<a href="/remediation">← Remediation queue</a><h1>{{ item.finding }}</h1><p class="sub">{{ identity }}</p>
-<section><h2>Work item</h2><div class="props"><div><small>State</small>{{ states[item.state] }}</div><div><small>Assigned to</small>{{ owner }}</div><div><small>Due (UTC)</small>{{ item.due or 'No due date' }}</div></div>
+<section><h2>Work item</h2><div class="props"><div><small>State</small><span>{{ states[item.state] }}</span></div><div><small>Assigned to</small>{{ owner }}</div><div><small>Due (UTC)</small>{{ item.due or 'No due date' }}</div></div>
 {% if item.source_scan %}<a href="/assets/{{ item.asset_id }}?observation={{ item.source_scan|urlencode }}">View supporting observation</a>{% else %}<p>Source report removed. The work history is retained.</p>{% endif %}
 <p class="sub">Only a comparable retest can verify the control. A status change or exception is not verification.</p></section>
 {% if candidates %}<section><h2>Verify with a retest</h2><p>Choose a later observation of the same installation. Missing measurements do not change the tracked state.</p>

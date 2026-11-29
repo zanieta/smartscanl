@@ -54,11 +54,13 @@ if [[ $mode == upgrade ]]; then
     systemctl restart vulnsense
     runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d vulnsense -c "INSERT INTO clients(name) VALUES ('QA-upgrade-marker')"
     oldenv=$(sha256sum .env)
+    runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d vulnsense -c "INSERT INTO scans(scan_id, scan_type, target, payload) VALUES ('qa-upgrade-host','pc','legacy.example','{\"host\":\"legacy.example\"}')"
     oldproxy=$(sha256sum /etc/nginx/sites-available/vulnsense)
     stage=upgrade
     say "applying candidate update to installed RC9"
     timeout 600 bash /srv/candidate/install/update.sh /srv/candidate
     [[ $(sha256sum .env) == "$oldenv" && $(sha256sum /etc/nginx/sites-available/vulnsense) == "$oldproxy" ]]
+    [[ $(runuser -u postgres -- psql -XAt -d vulnsense -c "SELECT count(*) FROM assets WHERE identity='legacy.example' AND client_id IS NULL") == 1 ]]
     [[ $(runuser -u postgres -- psql -XAt -d vulnsense -c "SELECT count(*) FROM clients WHERE name='QA-upgrade-marker'") == 1 ]]
     backups=(/var/backups/vulnsense-update-*/database.dump)
     [[ ${#backups[@]} == 1 ]]
