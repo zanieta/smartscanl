@@ -13,6 +13,8 @@ The four workspace totals cover all organization-visible assets and work. The as
 
 ## Deployment
 
+Ubuntu baseline v2 adds read-only mode checks for four account files (PDF §2.2). Open **Assets → Ubuntu host → Baseline checks** for a new observation. Measured deviations use the existing work queue, comparable retests and finding-only exports. No database migration or new service is required. See [Ubuntu evidence](UBUNTU-EVIDENCE.md) for policy and limits.
+
 The schema initializer creates two additive tables, `remediation_tasks` and `remediation_events`. No new runtime dependency, timer, external service or environment variable is required. No historical item is automatically assigned, accepted or closed. The updater runs `scripts.backfill_assets`; this is repeatable. If a source report is deleted, the task and activity remain but the report link is removed.
 
 ## Release boundary

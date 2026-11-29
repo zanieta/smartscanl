@@ -18,7 +18,8 @@ def test_partial_evidence(monkeypatch):
         return SimpleNamespace(returncode=1, stdout=b"nginx\tinstalled\t1.2-3\nlibc6\tconfig-files\t9\n")
     monkeypatch.setattr(evidence.subprocess, "run", query)
     report = evidence.collect()
-    assert [v["status"] for v in report["controls"]] == ["deviation", "not_assessed"]
+    assert [v["status"] for v in report["controls"][:2]] == ["deviation", "not_assessed"]
+    assert report["profile"] == evidence.FILE_PROFILE and len(report["controls"]) == 6
     assert "a"*32 not in str(report) and "unexpected-private-text" not in str(report)
     assert [p["name"] for p in report["packages"] if p["status"] == "observed"] == ["nginx"]
 
@@ -28,6 +29,31 @@ def test_timeout(monkeypatch):
         raise subprocess.TimeoutExpired("fixed query", 5)
     monkeypatch.setattr(evidence.subprocess, "run", timeout)
     assert evidence.package_versions() == {}
+
+
+@pytest.mark.parametrize("name,bits,state", [
+    ("passwd",0o100644,"pass"),("passwd",0o100664,"deviation"),("group",0o100646,"deviation"),
+    ("shadow",0o100640,"pass"),("shadow",0o100644,"deviation"),("gshadow",0o100620,"deviation"),
+    ("shadow",0o120777,"not_assessed"),("group",0o040755,"not_assessed"),("shadow",None,"not_assessed")])
+def test_account_file_metadata_only(monkeypatch,name,bits,state):
+    def observe(path):
+        assert str(path)=="/etc/"+name
+        if bits is None:
+            raise PermissionError()
+        return SimpleNamespace(st_mode=bits)
+    monkeypatch.setattr(evidence.Path,"lstat",observe)
+    monkeypatch.setattr(evidence.Path,"open",lambda *a:pytest.fail("Account files must not be opened"))
+    control=evidence.file_observation(name)
+    assert control["status"]==state
+    assert control["observed"]==(None if state=="not_assessed" else format(bits & 0o7777,"04o"))
+
+
+def test_permission_policy_cannot_be_inferred_from_invalid_records():
+    from reports.ubuntu_review import review
+    f={"id":"file.mode.shadow","expected":evidence.file_policy("shadow")[1],"observed":"0644","status":"deviation"}
+    for samples in ([{**f,"status":"pass"}],[{**f,"expected":"approved"}],[{**f,"observed":"644"}],[f,f]):
+        result=review({"profile":evidence.FILE_PROFILE,"scan_id":"x","controls":samples},1)
+        assert result["counts"]=={"open":0,"pass":0,"not_assessed":6}
 
 
 def test_reject_other_os(monkeypatch):

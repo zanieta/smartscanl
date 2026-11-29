@@ -12,11 +12,13 @@ TYPES = {"csv": "text/csv", "json": "application/json", "pdf": "application/pdf"
          "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 FIELDS = ("control", "observed", "expected", "recommendation")
 RECOMMENDATION = "Review workload compatibility, apply the approved kernel policy and retest."
+FILE_RECOMMENDATION = "Review access needs, back up mode and ACLs, correct permissions and retest."
 
 
 def findings_export(review, fmt):
     # Only normalized, allowlisted controls can reach here. No arbitrary cell text or formulas.
-    rows = [(c["id"], c["observed"], c["expected"], RECOMMENDATION)
+    rows = [(c["id"], c["observed"], c["expected"],
+             FILE_RECOMMENDATION if c["id"].startswith("file.mode.") else RECOMMENDATION)
             for c in review["checks"] if c["state"] == "open"]
     try:
         reference = str(UUID(review["scan_id"]))

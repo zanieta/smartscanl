@@ -47,7 +47,7 @@ def main(scan_id):
     raw = client.get(route)
     assert raw.status_code == 200 and raw.json()["scan_id"] == scan_id and len(raw.json()["packages"]) == 5
     counts = client.get(route+"/review").json()["counts"]
-    assert sum(counts.values()) == 2
+    assert sum(counts.values()) == 6
     for fmt, signature in (("xlsx", b"PK"), ("pdf", b"%PDF"), ("csv", b"scan_id,"), ("json", b"{")):
         response = client.get(route+"/export/"+fmt)
         assert response.status_code == 200 and response.content.startswith(signature)

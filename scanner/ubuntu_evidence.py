@@ -5,14 +5,36 @@ import hmac
 from pathlib import Path
 import platform
 import re
+import stat
 import subprocess
 from uuid import uuid4
 from scanner.ubuntu_updates import local_updates
 
 
 PROFILE = "ubuntu-link-protection-v1"
+FILE_PROFILE = "ubuntu-local-baseline-v2"
 CONTROLS = ("protected_symlinks", "protected_hardlinks")
+ACCOUNT_FILES = ("passwd", "group", "shadow", "gshadow")
 PACKAGES = ("openssl", "openssh-server", "nginx", "postgresql", "libc6")
+
+
+def file_policy(name):
+    if name not in ACCOUNT_FILES:
+        raise ValueError("Unsupported account file")
+    private = name in ("shadow", "gshadow")
+    return (0o026, "no group write or other read/write") if private else (0o022, "no group/other write")
+
+
+def file_observation(name):
+    mask, expected = file_policy(name)
+    try:
+        mode = (Path("/etc") / name).lstat().st_mode
+    except OSError:
+        mode = None
+    measured = mode is not None and stat.S_ISREG(mode)
+    return {"id": "file.mode." + name, "expected": expected,
+            "observed": format(stat.S_IMODE(mode), "04o") if measured else None,
+            "status": ("deviation" if mode & mask else "pass") if measured else "not_assessed"}
 
 
 def _read(path):
@@ -61,8 +83,9 @@ def collect():
         controls.append({"id": "fs." + name, "expected": "1",
                          "observed": measured if status != "not_assessed" else None, "status": status})
     packages = package_versions()
+    controls.extend(file_observation(name) for name in ACCOUNT_FILES)
     return {"scan_id": str(uuid4()), "created_at": datetime.now(timezone.utc).isoformat(),
-            "profile": PROFILE, "host": platform.node(), "installation": _installation(),
+            "profile": FILE_PROFILE, "host": platform.node(), "installation": _installation(),
             "os": {"id":"ubuntu","version":os_info.get("VERSION_ID"),"codename":os_info.get("VERSION_CODENAME"),
                    "running_kernel":platform.release(), "architecture":platform.machine()},
             "security_updates":local_updates(),

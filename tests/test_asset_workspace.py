@@ -45,6 +45,30 @@ def test_workspace_scopes_latest_and_history(workspace):
     assert client.get(path).status_code==404
 
 
+def test_file_permission_workflow_across_agent_versions(workspace,tenant_env):
+    from db import store
+    from scanner.ubuntu_evidence import PROFILE, FILE_PROFILE, file_policy
+    client,user,_,asset=workspace
+    finding="file.mode.shadow"
+    with tenant_env[2]() as db:
+        for day,mode,profile in [(4,"0644",FILE_PROFILE),(5,None,PROFILE),(6,"0640",FILE_PROFILE),(7,"0644",FILE_PROFILE)]:
+            store.persist_scan(db,dict(scan_id=f"f{day}",created_at=f"2026-01-0{day}T00:00:00Z",
+                profile=profile,host="node-a",installation="b"*64,
+                controls=[] if mode is None else [dict(id=finding,observed=mode,expected=file_policy("shadow")[1],
+                    status="pass" if mode=="0640" else "deviation")]),"ubuntu",client_id=1)
+    raw=client.get("/api/ubuntu-evidence/f4/export/json").json()["findings"]
+    assert len(raw)==1 and raw[0]["control"]==finding and "ACLs" in raw[0]["recommendation"]
+    assert finding in client.get(asset+"?observation=f4").text
+    user.id,user.role=4,"analyst"
+    task=client.post(asset+"/work",data={"finding":finding,"observation":"f4"}).headers["location"]
+    for revision,sid in [(1,"f5"),(2,"f6"),(3,"f7")]:
+        assert client.post(task+"/verify",data={"observation":sid,"revision":revision}).status_code==303
+        detail=client.get(task).text
+        assert {1:"not verified",2:"verified resolved",3:"reopened"}[revision] in detail.lower()
+    user.id,user.role=3,"customer"
+    assert client.get(task).status_code==404 and client.get("/api/ubuntu-evidence/f4/export/json").status_code==404
+
+
 def test_workspace_permissions_and_csrf(workspace):
     client,user,_,path=workspace
     form={"owner":"Operations","tags":"server, server","exposure":"internal"}
