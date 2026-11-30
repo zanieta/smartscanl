@@ -240,6 +240,17 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                 page.get_by_role("link",name="fs.protected_symlinks").click()
                 page.get_by_role("button",name="Record retest").click()
                 page.get_by_text("Retest recorded: verified resolved",exact=False).first.wait_for()
+                media=os.getenv("CONSOLE_MEDIA_DIR")
+                if media:
+                    Path(media).mkdir(exist_ok=True,parents=True)
+                    with monkeypatch.context() as config:
+                        # Exercise the real transport's unavailable-model fallback.
+                        with socket.socket() as offline:
+                            offline.bind(("127.0.0.1",0))
+                            config.setenv("OLLAMA_BASE_URL",f"http://127.0.0.1:{offline.getsockname()[1]}")
+                            page.get_by_role("button",name="Ask local AI for a review focus").click()
+                            page.get_by_role("status").filter(has_text="No validated model selection").wait_for()
+                            page.screenshot(path=str(Path(media)/"14-assistant-fallback.png"))
                 # Use the real two-factor sign-in and a new browser session for dashboard acceptance.
                 import auth, pyotp
                 from db.models import User
@@ -386,9 +397,11 @@ def test_fleet_enrollment_authorization_heartbeat_and_revocation(tenant_env):
         assert secret!=row.token_hash
         key=row.id
         row.last_seen=fleet.timestamp()-timedelta(hours=1)
+        expected_utc=row.last_seen.strftime("%Y-%m-%d %H:%M")
         db.commit()
     user.id,user.role=2,"customer"
-    assert "Contact overdue" in client.get("/fleet").text and secret not in client.get("/fleet").text
+    roster=client.get("/fleet").text
+    assert "Contact overdue" in roster and secret not in roster and expected_utc in roster
     user.id=3
     assert "lab-scanner" not in client.get("/fleet").text
     denied=client.post("/fleet/"+key+"/revoke")

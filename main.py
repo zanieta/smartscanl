@@ -359,7 +359,7 @@ def fleet_page(request: Request, offset: int = Query(0,ge=0)):
     user=require_user(request)
     with SessionLocal() as db:
         rows,more,missing=fleet.roster(db,user,offset)
-        return _page(request,"fleet.html","fleet",user,rows=rows,more=more,offset=offset,missing=missing)
+        return _page(request,"fleet.html","fleet",user,rows=rows,more=more,offset=offset,missing=missing,utc=timezone.utc)
 
 
 @app.post("/fleet/enroll",response_class=HTMLResponse)
