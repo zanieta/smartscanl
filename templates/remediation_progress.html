@@ -1,0 +1,8 @@
+{% extends "asset_layout.html" %}
+{% block title %}Remediation progress{% endblock %}
+{% block workspace %}<a href="/remediation">← Remediation queue</a><h1>Remediation progress</h1>
+<p>Current state of all tracked work visible to you · {{ report.as_of_utc }} UTC</p>
+<div class="links"><a href="?fmt=pdf">Download PDF</a><a href="?fmt=json">Download JSON</a></div>
+<section><h2>Work summary</h2><div class="props"><div><small>Tracked</small>{{ report.tracked }}</div><div><small>Past due</small>{{ report.overdue }}</div><div><small>Verified resolved</small>{{ (report.verified_percent|string ~ '%') if report.tracked else 'No tracked work' }}</div></div></section>
+<section><h2>Work by status</h2>{% for key,label in states.items() %}<div class="entry"><strong>{{ label }}</strong><span>{{ report.states[key] }}</span></div>{% endfor %}</section>
+<p class="note">Exceptions are not fixes. Past due excludes exceptions and verified resolutions. Percent verified uses all tracked work, not every vulnerability. Reopened is the current state, not a count of past recurrence events.</p>{% endblock %}

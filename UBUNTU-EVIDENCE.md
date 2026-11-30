@@ -35,4 +35,6 @@ Record a fresh observation, then request `GET /api/ubuntu-retest?scan_id=BASELIN
 
 ### Finding-only downloads
 
+Baseline v3 also reads the kernel AppArmor enabled flag. Y is a pass for this narrow setting, N is a configuration deviation, and missing/unrecognized data is not assessed. It does not verify individual profiles, their enforcement, or a container's host ownership. Existing v1/v2 findings retain their case identity. See [Ubuntu AppArmor documentation](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/).
+
 Use `GET /api/ubuntu-evidence/{scan_id}/export/{format}` with `pdf`, `xlsx`, `csv` or `json`. Only measured deviations are exported. The raw report and scoped review retain coverage information; zero exported rows does not mean the entire host passed. Downloads omit host and installation identifiers and raw inventory. XLSX uses the pinned XlsxWriter dependency in requirements.txt.

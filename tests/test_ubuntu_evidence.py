@@ -19,7 +19,7 @@ def test_partial_evidence(monkeypatch):
     monkeypatch.setattr(evidence.subprocess, "run", query)
     report = evidence.collect()
     assert [v["status"] for v in report["controls"][:2]] == ["deviation", "not_assessed"]
-    assert report["profile"] == evidence.FILE_PROFILE and len(report["controls"]) == 6
+    assert report["profile"] == evidence.APPARMOR_PROFILE and len(report["controls"]) == 7
     assert "a"*32 not in str(report) and "unexpected-private-text" not in str(report)
     assert [p["name"] for p in report["packages"] if p["status"] == "observed"] == ["nginx"]
 
@@ -29,6 +29,70 @@ def test_timeout(monkeypatch):
         raise subprocess.TimeoutExpired("fixed query", 5)
     monkeypatch.setattr(evidence.subprocess, "run", timeout)
     assert evidence.package_versions() == {}
+
+
+@pytest.mark.parametrize("flag,state",[("Y","pass"),("N","open"),(None,"not_assessed"),("unexpected","not_assessed")])
+def test_apparmor_only_measured_kernel_flag(monkeypatch,flag,state):
+    from reports.ubuntu_review import review
+    monkeypatch.setattr(evidence.platform,"system",lambda:"Linux")
+    monkeypatch.setattr(evidence.platform,"freedesktop_os_release",lambda:{"ID":"ubuntu"})
+    monkeypatch.setattr(evidence,"_read",lambda p:flag if p.endswith("apparmor/parameters/enabled") else None)
+    monkeypatch.setattr(evidence,"local_updates",lambda:{})
+    monkeypatch.setattr(evidence,"package_versions",lambda:{})
+    record=evidence.collect()
+    assert review(record,1)["checks"][-1]["state"]==state
+    assert len(review({**record,"profile":evidence.FILE_PROFILE},1)["checks"])==6
+
+
+def test_passive_web_and_network_fixture_evidence():
+    from scanner.web_checks import parse_web_result,run_passive_checks
+    from scanner.device_inventory import classify
+    def ids(headers):
+        return {i["id"] for i in run_passive_checks(parse_web_result({"scheme":"https","headers":headers}))}
+    assert "WEB-XFO" in ids({"content-security-policy-report-only":"frame-ancestors 'none'"})
+    assert "WEB-XFO" in ids({"content-security-policy":"frame-ancestors *; frame-ancestors 'none'"})
+    assert "WEB-XFO" not in ids({"content-security-policy":"default-src 'self'; frame-ancestors 'none'"})
+    hint=classify({"ip":"192.0.2.1","mac":"02:00:00:00:00:01"},{"192.0.2.1"},{})
+    assert hint["device_type"]=="Router / gateway" and not hint["vendor"]
+
+
+def test_review_focus_validates_ollama_response(monkeypatch):
+    import httpx,json
+    from agent import guide_focus as g
+    factory=httpx.Client
+    def respond(req):
+        payload=json.loads(req.content)
+        assert "role" in payload["messages"][0] and "customer" not in str(payload)
+        return httpx.Response(200,json={"message":{"content":json.dumps({"topic":value})}})
+    monkeypatch.setattr(g.httpx,"Client",lambda **kw:factory(transport=httpx.MockTransport(respond),**kw))
+    guide=dict(observed="0644",expected="no group write",private="customer-name-redacted")
+    for url in ("https://external.example","http://[invalid","http://localhost:invalid"):
+        monkeypatch.setenv("OLLAMA_BASE_URL",url)
+        assert g.suggest_focus("file.mode.shadow",guide) is None
+    monkeypatch.setenv("OLLAMA_BASE_URL","http://localhost:11434")
+    for value,expected in [("Rollback","Rollback"),("arbitrary commands",None)]:
+        assert g.suggest_focus("file.mode.shadow",guide)==expected
+
+
+def test_heartbeat_sender_restricts_destinations_and_credentials(tmp_path,monkeypatch):
+    import httpx
+    from scripts import fleet_heartbeat as h
+    path=tmp_path/"test-key"
+    path.write_text("x"*43)
+    path.chmod(0o644)
+    with pytest.raises(ValueError): h.send("http://server.example",str(path))
+    with pytest.raises(ValueError): h.send("https://server.example",str(path))
+    path.chmod(0o600)
+    alias=tmp_path/"symlink"
+    alias.symlink_to(path)
+    with pytest.raises(OSError): h.send("https://server.example",str(alias))
+    def respond(req):
+        assert req.url.path=="/api/fleet/heartbeat" and req.content==b""
+        assert req.headers["authorization"]=="Bearer "+"x"*43
+        return httpx.Response(204)
+    factory=httpx.Client
+    monkeypatch.setattr(h.httpx,"Client",lambda **kw:factory(transport=httpx.MockTransport(respond),**kw))
+    h.send("https://server.example",str(path))
 
 
 @pytest.mark.parametrize("name,bits,state", [

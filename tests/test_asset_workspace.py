@@ -45,6 +45,30 @@ def test_workspace_scopes_latest_and_history(workspace):
     assert client.get(path).status_code==404
 
 
+def test_progress_scope_and_advisory(workspace,monkeypatch):
+    from agent import guide_focus
+    client,user,_,asset=workspace
+    report="/remediation/progress?fmt="
+    assert client.get(report+"json").json()["verified_percent"] is None
+    user.id,user.role=4,"analyst"
+    key=client.post(asset+"/work",data={"observation":"obs-1","finding":"fs.protected_symlinks"}).headers["location"]
+    assert "Rollback" in client.get(key).text
+    assert client.post(key,data={"revision":1,"state":"awaiting_retest","due":"2020-01-01"}).status_code==303
+    data=client.get(report+"json").json()
+    assert (data["tracked"],data["overdue"],data["states"]["awaiting_retest"],data["verified_percent"])==(1,1,1,0)
+    assert client.get(report+"pdf").content.startswith(b"%PDF")
+    monkeypatch.setattr(guide_focus,"suggest_focus",lambda *_:"Rollback")
+    assert "Model-selected review topic: Rollback" in client.post(key+"/advisory").text
+    monkeypatch.setattr(guide_focus,"suggest_focus",lambda *_:None)
+    assert "No validated model selection" in client.post(key+"/advisory").text
+    assert client.post(key+"/verify",data={"revision":2,"observation":"obs-2"}).status_code==303
+    data=client.get(report+"json").json()
+    assert (data["states"]["verified_resolved"],data["overdue"],data["verified_percent"])==(1,0,100)
+    user.id,user.role=3,"customer"
+    assert client.get(report+"json").json()["tracked"]==0
+    assert client.post(key+"/advisory").status_code==403
+
+
 def test_file_permission_workflow_across_agent_versions(workspace,tenant_env):
     from db import store
     from scanner.ubuntu_evidence import PROFILE, FILE_PROFILE, file_policy
@@ -166,7 +190,7 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
     nonce=secrets.token_hex(32)
     async def fixture_app(scope,receive,send):
         if (scope["type"]!="http" or scope["method"] not in ("GET","POST") or
-                (scope["path"] not in ("/","/login","/2fa/verify") and not scope["path"].startswith(("/assets","/static/","/static-dashboard/","/remediation","/api/ubuntu-evidence/"))) or
+                (scope["path"] not in ("/","/fleet","/login","/2fa/verify") and not scope["path"].startswith(("/assets","/static/","/static-dashboard/","/remediation","/api/ubuntu-evidence/"))) or
                 dict(scope["headers"]).get(b"x-qa")!=nonce.encode()):
             await send({"type":"http.response.start","status":403,"headers":[]})
             await send({"type":"http.response.body","body":b""})
@@ -248,8 +272,129 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                 assert page.get_by_text("Verified resolved",exact=True).first.is_visible()
                 page.get_by_role("link",name="View supporting observation").click()
                 assert page.get_by_role("heading",name="node-a").is_visible()
+                if os.getenv("CONSOLE_MEDIA_DIR"):
+                    _record_walkthrough(browser,page,base,nonce,asset,local,Path(os.environ["CONSOLE_MEDIA_DIR"]))
                 assert not errors,errors
                 browser.close()
         finally:
             server.should_exit=True
             worker.join(timeout=5)
+
+
+def _record_walkthrough(browser,page,base,nonce,asset,local,out):
+    """Optional evidence capture: only disposable fixtures, no login screen or session export."""
+    from datetime import date,timedelta
+    from uuid import uuid4
+    from db import store,remediation as r
+    from db.models import Asset,User
+    from reports.ubuntu_review import review
+    from scanner.ubuntu_evidence import APPARMOR_PROFILE,file_policy
+    out.mkdir(exist_ok=True,parents=True)
+    sid=str(uuid4())
+    sample=dict(scan_id=sid,profile=APPARMOR_PROFILE,host="node-a",installation="b"*64,
+                created_at="2026-11-30T08:00:00Z",os={"version":"24.04","running_kernel":"fixture"},
+                controls=[dict(id="file.mode.shadow",observed="0644",expected=file_policy("shadow")[1],status="deviation"),
+                          dict(id="apparmor.kernel_enabled",observed="N",expected="Y",status="deviation")])
+    with local() as db:
+        store.persist_scan(db,sample,"ubuntu",client_id=1)
+        from db import fleet
+        stale=fleet.enroll(db,db.get(User,1),1,"QA-branch-not-reporting")
+        live=fleet.enroll(db,db.get(User,1),1,"QA-ubuntu-primary")
+        fleet.beat(db,"Bearer "+live)
+        fleet.beat(db,"Bearer "+stale)
+        db.query(fleet.Scanner).filter_by(label="QA-branch-not-reporting").one().last_seen=fleet.timestamp()-timedelta(hours=1)
+        db.commit()
+        a=db.get(Asset,asset.split("/")[-1])
+        person=db.get(User,4)
+        c=next(c for c in review(sample,1)["checks"] if c["id"]=="file.mode.shadow")
+        key=r.begin(db,a,sid,c["id"],c["case_id"],person)
+        r.edit(db,person,key,1,"awaiting_retest",(date.today()-timedelta(days=1)).isoformat(),False,"Fixture change under review.")
+        store.persist_scan(db,dict(scan_id="site-example",url="https://sample.example",created_at="2026-11-29T08:00:00Z",
+            findings=[dict(cve_id="CVE-2099-9000",severity="High")]),"web",client_id=1)
+    ctx=browser.new_context(storage_state=page.context.storage_state(),extra_http_headers={"x-qa":nonce},
+                            viewport={"width":1280,"height":900},record_video_dir=str(out),
+                            record_video_size={"width":1280,"height":900})
+    tab=ctx.new_page()
+    def capture(name,section=None):
+        if section:
+            panel=tab.get_by_role("heading",name=section,exact=True).locator("..")
+            panel.scroll_into_view_if_needed()
+            panel.screenshot(path=str(out/(name+".png")))
+        else:
+            tab.screenshot(path=str(out/(name+".png")))
+        # Playback hold only; assertions and locators, not sleeps, determine readiness.
+        tab.wait_for_timeout(1100)
+    tab.goto(base+"/")
+    assert tab.get_by_role("heading",name="Security overview").is_visible()
+    capture("01-dashboard")
+    tab.get_by_role("link",name="CVE-2099-9000",exact=True).click()
+    tab.get_by_text("CVE-2099-9000",exact=True).first.click()
+    capture("02-website-record")
+    tab.goto(base+asset+"?observation="+sid)
+    capture("03-ubuntu-baseline","Baseline checks")
+    download=tab.request.get(base+f"/api/ubuntu-evidence/{sid}/export/pdf")
+    assert download.status==200 and download.body().startswith(b"%PDF")
+    (out/"ubuntu-findings.pdf").write_bytes(download.body())
+    tab.goto(base+"/remediation/"+key)
+    capture("04-manual-guide","Manual remediation guide")
+    tab.goto(base+"/remediation?overdue=true")
+    assert tab.get_by_text("file.mode.shadow",exact=True).is_visible()
+    capture("05-overdue")
+    tab.get_by_role("link",name="Remediation progress report").click()
+    assert tab.get_by_role("heading",name="Work summary").is_visible()
+    capture("06-progress")
+    for fmt in ("pdf","json"):
+        response=tab.request.get(base+"/remediation/progress?fmt="+fmt)
+        assert response.status==200
+        (out/("work-progress."+fmt)).write_bytes(response.body())
+    tab.goto(base+"/remediation")
+    tab.get_by_role("link",name="fs.protected_symlinks",exact=True).click()
+    capture("07-retest-history","Activity history")
+    tab.goto(base+"/fleet")
+    assert tab.get_by_text("Contact overdue",exact=True).is_visible()
+    capture("08-fleet")
+    for width in (375,768,1280,1440):
+        tab.set_viewport_size({"width":width,"height":900})
+        for path in ("/fleet","/remediation/progress","/remediation/"+key):
+            tab.goto(base+path)
+            assert tab.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    video=tab.video
+    ctx.close()
+    video.path().replace(out/"ubuntu-walkthrough.webm")
+
+
+def test_fleet_enrollment_authorization_heartbeat_and_revocation(tenant_env):
+    from datetime import timedelta
+    from db import fleet
+    client,user,local,_=tenant_env
+    enroll={"client_id":1,"label":"lab-scanner"}
+    assert client.post("/fleet/enroll",data=enroll).status_code!=200
+    user.id,user.role=1,"admin"
+    token=client.headers.pop("X-CSRF-Token")
+    assert client.post("/fleet/enroll",data=enroll).status_code==403
+    client.headers["X-CSRF-Token"]=token
+    made=client.post("/fleet/enroll",data=enroll)
+    assert made.status_code==200 and "no-store" in made.headers["cache-control"]
+    secret=re.search(r"<code>([A-Za-z0-9_-]{43})</code>",made.text).group(1)
+    url="/api/fleet/heartbeat"
+    head={"Authorization":"Bearer "+secret}
+    assert client.post(url).status_code==401
+    assert client.post(url,headers=head).status_code==204
+    assert client.post(url,headers=head).status_code==429
+    with local() as db:
+        row=db.query(fleet.Scanner).one()
+        assert secret!=row.token_hash
+        key=row.id
+        row.last_seen=fleet.timestamp()-timedelta(hours=1)
+        db.commit()
+    user.id,user.role=2,"customer"
+    assert "Contact overdue" in client.get("/fleet").text and secret not in client.get("/fleet").text
+    user.id=3
+    assert "lab-scanner" not in client.get("/fleet").text
+    denied=client.post("/fleet/"+key+"/revoke")
+    assert denied.status_code in (303,403)
+    with local() as db:
+        assert db.get(fleet.Scanner,key).revoked_at is None
+    user.id,user.role=1,"admin"
+    assert client.post("/fleet/"+key+"/revoke").status_code==303
+    assert client.post(url,headers=head).status_code==401

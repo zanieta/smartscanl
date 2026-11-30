@@ -1,9 +1,22 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, Integer, String, Float, ForeignKey, Boolean, Text, JSON, Date
+from sqlalchemy import Column, Integer, String, Float, ForeignKey, Boolean, Text, JSON, Date, DateTime
 from sqlalchemy.orm import declarative_base, relationship
 
 Base = declarative_base()
+
+
+class FleetScanner(Base):
+    __tablename__ = "fleet_scanners"
+    id = Column(String(36), primary_key=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
+    label = Column(String(80), nullable=False)
+    token_hash = Column(String(64), nullable=True, unique=True)
+    created_at = Column(DateTime(timezone=True), nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    last_seen = Column(DateTime(timezone=True))
+    revoked_at = Column(DateTime(timezone=True))
+    revoked_by = Column(Integer, ForeignKey("users.id"))
 
 
 def _now() -> str:

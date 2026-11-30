@@ -100,6 +100,14 @@ def run_passive_checks(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     # 1. Missing security headers
     for header, (cid, title, severity, fix) in _SECURITY_HEADERS.items():
+        if header=="x-frame-options":
+            # Only the first directive of that name is effective in a policy.
+            # A report-only policy or an unrestricted ancestor list isn't a substitute.
+            csp=str(headers.get("content-security-policy",""))
+            ancestors=next((v.split()[1:] for v in csp.lower().split(";")
+                            if v.split() and v.split()[0]=="frame-ancestors"),[])
+            if ancestors in (["'self'"],["'none'"]):
+                continue
         if header not in headers:
             findings.append({
                 "id": cid, "title": title, "severity": severity,

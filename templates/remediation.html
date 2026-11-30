@@ -1,6 +1,7 @@
 {% extends "asset_layout.html" %}
 {% block title %}Remediation{% endblock %}
 {% block workspace %}<h1>Remediation</h1><p class="sub">Work items created from recorded findings in your organization scope.</p>
+<p><a href="/remediation/progress">Remediation progress report</a></p>
 <div class="links"><a href="/remediation">All work</a><a href="/remediation?overdue=true">Overdue only</a><a href="/remediation/export/progress.csv?offset={{ offset }}&amp;overdue={{ overdue|lower }}">Download this page (CSV)</a></div>
 <section><h2>{{ 'Overdue work' if overdue else 'Tracked findings' }}</h2>
 {% for task,identity,owner in rows %}<div class="entry"><div><small>{{ identity }}</small><a href="/remediation/{{ task.id }}">{{ task.finding }}</a></div>

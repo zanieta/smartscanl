@@ -1,0 +1,5 @@
+{% extends "asset_layout.html" %}{% block title %}Review assistant{% endblock %}
+{% block workspace %}<a href="/remediation/{{ key }}">← Work item</a><h1>Review assistant</h1><p>{{ finding }} · original observation: {{ guide.observed }} · expected: {{ guide.expected }}</p>
+{% if topic %}<section><h2>Model-selected review topic: {{ topic }}</h2><p>{{ dict(guide.steps)[topic] }}</p></section>
+{% else %}<p class="note" role="status">No validated model selection is available. Use the manual checklist below.</p>{% endif %}
+<section><h2>Manual checklist</h2>{% for title,body in guide.steps %}<h3>{{ title }}</h3><p>{{ body }}</p>{% endfor %}</section><p>No command was generated or run. This does not change the finding or verify a fix.</p>{% endblock %}

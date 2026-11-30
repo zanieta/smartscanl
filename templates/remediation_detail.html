@@ -4,6 +4,10 @@
 <section><h2>Work item</h2><div class="props"><div><small>State</small><span>{{ states[item.state] }}</span></div><div><small>Assigned to</small>{{ owner }}</div><div><small>Due (UTC)</small>{{ item.due or 'No due date' }}</div></div>
 {% if item.source_scan %}<a href="/assets/{{ item.asset_id }}?observation={{ item.source_scan|urlencode }}">View supporting observation</a>{% else %}<p>Source report removed. The work history is retained.</p>{% endif %}
 <p class="sub">Only a comparable retest can verify the control. A status change or exception is not verification.</p></section>
+{% if guide %}<section><h2>Manual remediation guide</h2><p class="sub">Rule-based guidance for the original observation. No command is executed.</p>
+<p><strong>Observed:</strong> {{ guide.observed }} · <strong>Expected:</strong> {{ guide.expected }}</p>
+{% for title,body in guide.steps %}<h3>{{ title }}</h3><p>{{ body }}</p>{% endfor %}
+{% if user.role in ('admin','analyst') %}<form method="post" action="/remediation/{{ item.id }}/advisory"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button>Ask local AI for a review focus</button><small>Only the control and its measured/expected values go to loopback Ollama.</small></form>{% endif %}</section>{% endif %}
 {% if candidates %}<section><h2>Verify with a retest</h2><p>Choose a later observation of the same installation. Missing measurements do not change the tracked state.</p>
 <form method="post" action="/remediation/{{ item.id }}/verify"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="revision" value="{{ item.revision }}">
 <label>Comparison observation<select name="observation">{% for sid,at in candidates %}<option value="{{ sid }}">{{ at }} · {{ sid }}</option>{% endfor %}</select></label><button>Record retest</button></form></section>{% endif %}

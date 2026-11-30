@@ -24,9 +24,9 @@ tar xzf "$dir/previous.tgz" -C /srv/previous
 base=/srv/candidate
 if [[ $mode == upgrade ]]; then
     base=/srv/previous
-    # The original unmodified RC9 expects the normal root login environment.
+    # Rehearse an upgrade of the published RC10 build.
     export HOME=/root
-    [[ $(cat "$base/VERSION") == 2026.10.20-rc9 ]]
+    [[ $(cat "$base/VERSION") == 2026.11.29-rc10 ]]
 fi
 export APP_HOST=localhost NVD_API_KEY='' RUN_FULL_SYNC=no OLLAMA_MODEL=smollm2:135m
 export ADMIN_PASSWORD=$(openssl rand -hex 24) BREAKGLASS_PASSWORD=$(openssl rand -hex 24)
@@ -57,7 +57,7 @@ if [[ $mode == upgrade ]]; then
     runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d vulnsense -c "INSERT INTO scans(scan_id, scan_type, target, payload) VALUES ('qa-upgrade-host','pc','legacy.example','{\"host\":\"legacy.example\"}')"
     oldproxy=$(sha256sum /etc/nginx/sites-available/vulnsense)
     stage=upgrade
-    say "applying candidate update to installed RC9"
+    say "applying candidate update to installed RC10"
     timeout 600 bash /srv/candidate/install/update.sh /srv/candidate
     [[ $(sha256sum .env) == "$oldenv" && $(sha256sum /etc/nginx/sites-available/vulnsense) == "$oldproxy" ]]
     [[ $(runuser -u postgres -- psql -XAt -d vulnsense -c "SELECT count(*) FROM assets WHERE identity='legacy.example' AND client_id IS NULL") == 1 ]]
@@ -78,4 +78,7 @@ if [[ $mode == fresh ]]; then
 fi
 curl -fsS --retry 10 --retry-all-errors http://localhost/login >/dev/null
 runuser -u vulnsense -- .venv/bin/python -m scripts.ubuntu_evidence | .venv/bin/python -c 'import json,sys; r=json.load(sys.stdin); assert r["os"]["id"]=="ubuntu" and r["os"]["running_kernel"] and r["security_updates"]["status"] in {"observed","stale_index"}'
+stage=guide-model
+topic=$(OLLAMA_BASE_URL=http://localhost:11434 OLLAMA_MODEL=smollm2:135m .venv/bin/python -c 'from agent.guide_focus import suggest_focus; print(suggest_focus("file.mode.shadow",{"observed":"0644","expected":"no group write or other read/write"}) or "Unavailable")')
+say "small-model review focus: $topic"
 say "PASS installed version $(cat VERSION), database, Nginx, login, service, timer and collector"

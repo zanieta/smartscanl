@@ -13,6 +13,8 @@ from scanner.ubuntu_updates import local_updates
 
 PROFILE = "ubuntu-link-protection-v1"
 FILE_PROFILE = "ubuntu-local-baseline-v2"
+APPARMOR_PROFILE = "ubuntu-local-baseline-v3"
+APPARMOR_CONTROL = "apparmor.kernel_enabled"
 CONTROLS = ("protected_symlinks", "protected_hardlinks")
 ACCOUNT_FILES = ("passwd", "group", "shadow", "gshadow")
 PACKAGES = ("openssl", "openssh-server", "nginx", "postgresql", "libc6")
@@ -84,8 +86,12 @@ def collect():
                          "observed": measured if status != "not_assessed" else None, "status": status})
     packages = package_versions()
     controls.extend(file_observation(name) for name in ACCOUNT_FILES)
+    flag = _read("/sys/module/apparmor/parameters/enabled")
+    controls.append({"id": APPARMOR_CONTROL, "expected": "Y",
+                     "observed": flag if flag in ("Y", "N") else None,
+                     "status": {"Y":"pass", "N":"deviation"}.get(flag, "not_assessed")})
     return {"scan_id": str(uuid4()), "created_at": datetime.now(timezone.utc).isoformat(),
-            "profile": FILE_PROFILE, "host": platform.node(), "installation": _installation(),
+            "profile": APPARMOR_PROFILE, "host": platform.node(), "installation": _installation(),
             "os": {"id":"ubuntu","version":os_info.get("VERSION_ID"),"codename":os_info.get("VERSION_CODENAME"),
                    "running_kernel":platform.release(), "architecture":platform.machine()},
             "security_updates":local_updates(),

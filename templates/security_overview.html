@@ -3,7 +3,7 @@
 <link rel="stylesheet" href="/static-dashboard/style.css"><link rel="stylesheet" href="/static-dashboard/dashboard.css">
 <style>.metrics a{color:inherit;text-decoration:none}.metrics a:hover b{text-decoration:underline}.workspace-mode button{background:none;border:0;color:white;cursor:pointer;font:inherit;padding:9px 0}.row>div{min-width:0}.row a{overflow-wrap:anywhere}.section-note{margin:0 0 8px}.trend-label{font-variant-numeric:tabular-nums}</style></head><body>
 {% macro nav() %}<nav aria-label="Workspace"><small>WORKSPACE</small><a href="/" aria-current="page">Dashboard</a><a href="/assets">Assets</a><a href="/risks">Findings</a><a href="/remediation">Remediation</a><a href="/reports">Reports</a><a href="/dashboard/reports">Report breakdown</a>
-{% if user.role in ('admin','analyst') %}<small>ASSESSMENTS</small><a href="/pc">PC Scan</a><a href="/web">Web Scan</a>{% endif %}
+<a href="/fleet">Scanner fleet</a>{% if user.role in ('admin','analyst') %}<small>ASSESSMENTS</small><a href="/pc">PC Scan</a><a href="/web">Web Scan</a>{% endif %}
 {% if user.role=='admin' %}<small>ADMINISTRATION</small><a href="/admin/network">Network discovery</a><a href="/clients">Clients</a><a href="/tokens">Tokens</a><a href="/admin/users">Accounts</a>{% endif %}</nav>
 <form class="workspace-mode" action="/logout" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button>Sign out</button></form>{% endmacro %}
 <div class="shell"><aside><div class="brand"><img width="30" height="33" src="/static-dashboard/icon.svg" alt=""><div>Security360<small>DE-Webnet</small></div></div><div class="desktop-nav">{{ nav() }}</div><details class="mobile-nav"><summary>Menu</summary>{{ nav() }}</details></aside>

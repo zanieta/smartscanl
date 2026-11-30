@@ -5,8 +5,8 @@ umask 077
 [[ $# == 2 && $(id -u) != 0 ]] || { echo "Usage (unprivileged): bash $0 VERIFIED_IMAGE_DIR CANDIDATE_COMMIT" >&2; exit 2; }
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 candidate=$(git -C "$repo" rev-parse --verify --end-of-options "$2^{commit}")
-previous=$(git -C "$repo" rev-parse 'v2026.10.20-rc9^{commit}')
-[[ $previous == c6088a62c3a5ee781eb90954446341def410c381 ]] || { echo "Unexpected RC9 commit" >&2; exit 1; }
+previous=b762e1fb1732e4d8d5d257c816874188a4a1a9f1
+[[ $(git -C "$repo" show "$previous:VERSION") == 2026.11.29-rc10 ]]
 image_dir=$(realpath -e -- "$1")
 image=noble-server-cloudimg-amd64.img
 (

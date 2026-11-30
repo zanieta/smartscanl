@@ -353,6 +353,41 @@ def get_dashboard(request: Request, kind: Literal["all","pc","web","ubuntu"]="al
         return HTMLResponse("Dashboard data is unavailable. Please retry.",status_code=503)
 
 
+@app.get("/fleet",response_class=HTMLResponse)
+def fleet_page(request: Request, offset: int = Query(0,ge=0)):
+    from db import fleet
+    user=require_user(request)
+    with SessionLocal() as db:
+        rows,more,missing=fleet.roster(db,user,offset)
+        return _page(request,"fleet.html","fleet",user,rows=rows,more=more,offset=offset,missing=missing)
+
+
+@app.post("/fleet/enroll",response_class=HTMLResponse)
+def fleet_enroll(request: Request,client_id: int=Form(...,ge=1),label: str=Form(...,max_length=80),csrf_token: str=Form("")):
+    from db import fleet
+    user=require_admin_page(request)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db:
+        secret=fleet.enroll(db,user,client_id,label)
+    return _page(request,"fleet_secret.html","fleet",user,secret=secret)
+
+
+@app.post("/fleet/{key}/revoke")
+def fleet_revoke(key: str,request:Request,csrf_token: str=Form("")):
+    from db import fleet
+    user=require_admin_page(request)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db: fleet.revoke(db,user,key)
+    return RedirectResponse("/fleet",303)
+
+
+@app.post("/api/fleet/heartbeat",status_code=204)
+def fleet_heartbeat(request:Request):
+    from db import fleet
+    with SessionLocal() as db: fleet.beat(db,request.headers.get("authorization",""))
+    return Response(status_code=204)
+
+
 @app.get("/static-dashboard/{name}")
 def dashboard_styles(name: Literal["style.css","dashboard.css","icon.svg"]):
     from fastapi.responses import FileResponse
@@ -1130,6 +1165,21 @@ def remediation_csv(request: Request, offset: int = Query(0,ge=0), overdue: bool
         'attachment; filename="remediation-progress-page.csv"', "X-Content-Type-Options":"nosniff"})
 
 
+@app.get("/remediation/progress",response_class=HTMLResponse)
+def remediation_progress(request: Request, fmt: Literal["html","json","pdf"]="html"):
+    from db import remediation as r
+    user=require_user(request)
+    with SessionLocal() as db:
+        report=r.progress(db,user,datetime.now(timezone.utc).date())
+    if fmt=="json":
+        return JSONResponse(report,headers={"Content-Disposition":'attachment; filename="remediation-progress.json"'})
+    if fmt=="pdf":
+        from reports.ubuntu_exports import progress_pdf
+        return Response(progress_pdf(report,r.STATES),media_type="application/pdf",headers={
+            "Content-Disposition":'attachment; filename="remediation-progress.pdf"',"X-Content-Type-Options":"nosniff"})
+    return _page(request,"remediation_progress.html","remediation",user,report=report,states=r.STATES)
+
+
 @app.get("/remediation/{key}",response_class=HTMLResponse)
 def remediation_detail(key: str, request: Request, offset: int = Query(0,ge=0)):
     from db import remediation as r
@@ -1141,13 +1191,42 @@ def remediation_detail(key: str, request: Request, offset: int = Query(0,ge=0)):
         events=(db.query(r.Event,User.username).join(User,User.id==r.Event.actor_id)
                 .filter(r.Event.task_id==key).order_by(r.Event.id.desc()).offset(offset).limit(31).all())
         candidates=[]
+        guide=None
+        if item.source_scan and db.get(Asset,item.asset_id).kind=="ubuntu":
+            from reports.ubuntu_review import manual_guide
+            try:
+                checks=_ubuntu_review(db,user,item.source_scan)["checks"]
+            except HTTPException as exc:
+                if exc.status_code not in (404,409): raise
+            else:
+                guide=manual_guide(next((c for c in checks if c["id"]==item.finding),None))
         if item.source_scan and db.get(Asset,item.asset_id).kind=="ubuntu" and user.role in ("admin","analyst"):
             candidates=(r.retest_rows(db,user,item.asset_id).filter(store.Scan.scan_id!=item.source_scan)
                         .with_entities(store.Scan.scan_id,store.Scan.created_at)
                         .order_by(store.Scan.created_at.desc(),store.Scan.scan_id.desc()).limit(30).all())
         return _page(request,"remediation_detail.html","remediation",user,item=item,candidates=candidates,manual=r.MANUAL,
                      identity=db.get(Asset,item.asset_id).identity,owner=db.get(User,item.assignee).username,
-                     states=r.STATES,events=events[:30],more=len(events)>30,offset=offset)
+                     states=r.STATES,events=events[:30],more=len(events)>30,offset=offset,guide=guide)
+
+
+@app.post("/remediation/{key}/advisory",response_class=HTMLResponse)
+def work_advisory(key: str,request: Request,csrf_token: str=Form("")):
+    from agent.guide_focus import suggest_focus
+    from db import remediation as r
+    from reports.ubuntu_review import manual_guide
+    user=require_user(request)
+    _require_operator(user)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db:
+        item=r.query(db,user).filter(r.Task.id==key).first()
+        if not item or not item.source_scan:
+            raise HTTPException(404,"Source observation unavailable")
+        checks=_ubuntu_review(db,user,item.source_scan)["checks"]
+        finding=item.finding
+        guide=manual_guide(next((c for c in checks if c["id"]==finding),None))
+    if not guide: raise HTTPException(409,"No supported measured deviation")
+    topic=suggest_focus(finding,guide)
+    return _page(request,"work_advisory.html","remediation",user,guide=guide,key=key,topic=topic,finding=finding)
 
 
 @app.post("/remediation/{key}")

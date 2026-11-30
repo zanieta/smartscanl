@@ -96,6 +96,8 @@ def main() -> int:
             dashboard_css = bg_client.get("/static-dashboard/dashboard.css")
             assets = bg_client.get("/assets")
             queue = bg_client.get("/remediation")
+            fleet = bg_client.get("/fleet")
+            progress = bg_client.get("/remediation/progress?fmt=pdf")
     except (httpx.HTTPError, RuntimeError) as exc:
         print(f"Smoke test failed: {exc}", file=sys.stderr)
         return 1
@@ -122,6 +124,8 @@ def main() -> int:
         "signed-in Security360 dashboard": "<h1>Security overview</h1>" in home.text and "Remediation work" in home.text,
         "installed Security360 layout": dashboard_css.status_code == 200 and ".panels" in dashboard_css.text,
         "installed remediation queue": queue.status_code == 200 and "Tracked findings" in queue.text,
+        "installed heartbeat inventory": fleet.status_code == 200 and "Registered scanners" in fleet.text,
+        "signed-in progress PDF": progress.status_code == 200 and progress.content.startswith(b"%PDF"),
         "static logo": logo.status_code == 200,
     }
     for name, passed in checks.items():

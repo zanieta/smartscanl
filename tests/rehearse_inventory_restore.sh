@@ -25,7 +25,7 @@ from sqlalchemy import create_engine, text
 from db.models import Base
 engine=create_engine("postgresql+psycopg://")
 with engine.begin() as c:
-    legacy=[t for t in Base.metadata.sorted_tables if t.name not in {"assets","asset_observations","cve_context","remediation_tasks","remediation_events"}]
+    legacy=[t for t in Base.metadata.sorted_tables if t.name not in {"assets","asset_observations","cve_context","remediation_tasks","remediation_events","fleet_scanners"}]
     Base.metadata.create_all(c,tables=legacy)
     c.execute(text("INSERT INTO clients (id,name) VALUES (1,'fixture')"))
     c.execute(text("""INSERT INTO scans (scan_id,scan_type,client_id,target,payload,created_at)

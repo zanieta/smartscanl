@@ -46,6 +46,16 @@ def queue_rows(db,user,today,overdue):
     return rows.order_by(Task.due.asc().nullslast(),Task.id)
 
 
+def progress(db,user,today):
+    scoped = query(db,user)
+    counts = dict(scoped.with_entities(Task.state,func.count(Task.id)).group_by(Task.state).all())
+    total = sum(counts.values())
+    due = scoped.filter(Task.due < today,Task.state.notin_(INACTIVE)).count()
+    return {"as_of_utc":today.isoformat(),"tracked":total,"overdue":due,
+            "states":{state:counts.get(state,0) for state in STATES},
+            "verified_percent":round(100*counts.get("verified_resolved",0)/total,1) if total else None}
+
+
 def begin(db,asset,scan_id,finding,identity,user):
     key=sha256(json.dumps([asset.id,identity]).encode()).hexdigest()
     created=db.execute(insert(Task).values(id=key,asset_id=asset.id,finding=finding,source_scan=scan_id,
