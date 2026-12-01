@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token | default('') }}">
+    <title>{% block title %}Workspace{% endblock %} · DE-Webnet Security360</title>
+    <link rel="icon" href="/static-dashboard/icon.svg">
+    {% block page_styles %}{% endblock %}
+    <link rel="stylesheet" href="/static/workspace.css">
+</head>
+<body>
+<a class="skip-link" href="#workspace-content">Skip to content</a>
+<div class="s360-shell">
+    <aside class="s360-sidebar" aria-label="Workspace sidebar">
+        <a class="s360-brand" href="/" aria-label="Security360 dashboard"><img src="/static-dashboard/icon.svg" width="30" height="33" alt=""><span>Security360<small>DE-Webnet</small></span></a>
+        <button class="s360-menu" type="button" aria-expanded="false" aria-controls="workspace-navigation">Menu</button>
+        <div id="workspace-navigation" class="s360-navigation">
+            {% macro group(label, links) %}<div class="s360-group"><p>{{ label }}</p>
+            {% for key, href, name in links %}<a href="{{ href }}"{% if active == key %} aria-current="page"{% endif %}>{{ name }}</a>{% endfor %}</div>{% endmacro %}
+            <nav aria-label="Workspace">
+                {{ group('Workspace', [('dashboard','/','Dashboard'),('assets','/assets','Assets'),('risks','/risks','Findings'),('remediation','/remediation','Remediation'),('reports','/reports','Reports'),('breakdown','/dashboard/reports','Report breakdown'),('fleet','/fleet','Scanner fleet')]) }}
+                {% if user and user.role in ('admin','analyst') %}{{ group('Assessments',[('pc','/pc','PC Scan'),('web','/web','Web Scan')]) }}{% endif %}
+                {% if user and user.role == 'admin' %}{{ group('Administration',[('network','/admin/network','Network discovery'),('clients','/clients','Clients'),('tokens','/tokens','Tokens'),('users','/admin/users','Accounts')]) }}{% endif %}
+            </nav>
+            {% if user %}<div class="s360-account"><strong>{{ user.full_name or user.username }}</strong><small>{{ user.role|capitalize }}</small>
+            <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button type="submit">Sign out</button></form></div>{% endif %}
+        </div>
+    </aside>
+    <main id="workspace-content" tabindex="-1"><div class="s360-kicker">Security operations <span>/</span> {{ self.title() }}</div>{% block body %}{% endblock %}</main>
+</div>
+<script src="/static/workspace.js"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

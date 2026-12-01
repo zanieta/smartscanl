@@ -14,11 +14,6 @@
 .network-scope input:focus-visible { outline:3px solid var(--brand-green); }
 .discovery-wrap section { margin-bottom: 1rem; }
 .discovery-refresh:focus-visible { outline: 3px solid var(--brand-green); outline-offset: 3px; }
-.login-check label { display:block; margin:.75rem 0 .35rem; }
-.login-check fieldset { border:0; padding:0; min-width:0; }
-.login-check .subnet-choice { display:flex; margin:1rem 0; }
-.login-check input:focus-visible, .login-check button:focus-visible { outline:3px solid var(--brand-green); outline-offset:2px; }
-.login-check .login-history { margin-top:1.5rem; }
 .result-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr)); gap:1rem; margin:1rem 0; }
 .device-result { border:1px solid #dfe4ec; border-radius:12px; padding:1.1rem; min-width:0; background:#fff; }
 .device-result header { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.6rem; margin-bottom:1rem; }
@@ -39,36 +34,14 @@
 .result-run > summary { cursor:pointer; padding:.35rem 0; min-height:44px; }
 .result-run > summary .result-badge { margin:0 .5rem; }
 .discovery-wrap summary:focus-visible { outline:3px solid var(--brand-green); outline-offset:3px; }
-.login-attempts { list-style:none; padding:0; margin:.75rem 0; }
-.login-attempts li { border-top:1px solid #e4e8ef; padding:.85rem 0; }
-.attempt-number { font-size:.7rem; font-weight:700; text-transform:uppercase; letter-spacing:.07em; color:#536078; }
-.login-attempts .result-fields { font-size:.85rem; }
 .result-empty { background:#f6f8fb; border-radius:8px; padding:1rem; color:#536078; }
-.login-source { display:flex; flex-wrap:wrap; gap:1.2rem; padding:1rem; margin:1rem 0; background:#f6f8fb; border:1px solid #e4e8ef; border-radius:8px; }
-.login-source div { min-width:0; }
-.login-source dt { color:#536078; font-size:.75rem; margin-bottom:.3rem; }
-.login-source dd { margin:0; font-weight:600; font-size:.9rem; }
-.login-action { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; margin:1rem 0; }
-.login-action p { margin:0; max-width:38rem; font-size:.84rem; color:#536078; }
-.login-limits { margin:1rem 0; color:#536078; font-size:.85rem; }
-.login-limits summary { min-height:44px; cursor:pointer; }
 @media (max-width: 720px) {
     .topbar { flex-wrap: wrap; height: auto; padding: .75rem 1rem; }
     .topbar .userbox { margin-left: auto; }
 }
 {% endblock %}
 {% block body %}
-{% macro attempt_details(attempts) %}
-<ol class="login-attempts">
-{% for attempt in attempts %}<li>
-<div class="attempt-number">Attempt {{ loop.index }}</div>
-<dl class="result-fields"><div><dt>Profile</dt><dd>{{ attempt.profile_id or 'Not recorded' }}</dd></div>
-<div><dt>Username</dt><dd>{{ attempt.username or 'Not recorded in this result' }}</dd></div>
-<div><dt>Password</dt><dd>•••••••• <small>(not stored)</small></dd></div>
-<div><dt>Credential sent</dt><dd>{% if attempt.credential_sent is sameas true %}Yes{% elif attempt.credential_sent is sameas false %}No{% else %}Unconfirmed{% endif %}</dd></div></dl>
-<span class="result-badge" data-state="{{ attempt.status }}">{{ attempt.status | replace('_', ' ') }}</span>
-</li>{% endfor %}</ol>
-{% endmacro %}
+
 <div class="discovery-wrap">
 <div class="page-head"><div><h1 class="page-title">Network discovery</h1>
 <p class="page-sub">Scan approved subnets, identify devices and review vulnerabilities.</p></div>
@@ -112,63 +85,12 @@
 </details>{% else %}<p>No local network scans yet.</p>{% endfor %}
 </section>
 
-<section class="card card-pad login-check" aria-label="Default-login checks">
-<h2 class="section">Default-login checks</h2>
-<p>Check all devices from the latest completed local subnet scan. Reviewed HTTPS Basic-auth profiles are matched automatically to each device's freshly observed model. No device or profile selection is needed.</p>
-{% if not audit_enabled %}<p role="status">Disabled on this server. Enable DEVICE_AUDIT_ENABLED in the server settings to use device audits.</p>{% endif %}
-{% if login_profile_error %}<p role="alert">{{ login_profile_error }}</p>{% elif not login_profiles %}<p>No reviewed login profiles configured. Devices will be reported unsupported without login attempts. Configure DEVICE_AUDIT_PROFILE_FILE and server-side credential variables to support matching devices. No default passwords are bundled.</p>{% endif %}
-{% if login_source %}<dl class="login-source"><div><dt>Devices in scope</dt><dd>{{ login_source.results | length }} discovered devices</dd></div><div><dt>Approved networks</dt><dd>{{ login_source.networks | join(', ') }}</dd></div><div><dt>Source scan · UTC</dt><dd>{{ login_source.started_at[:19] | replace('T', ' ') }}</dd></div></dl>{% else %}<p class="result-empty">No completed local subnet scan. Run one first.</p>{% endif %}
-<form id="default-login-form">
-<fieldset {% if not audit_enabled or login_profile_error or not login_source %}disabled{% endif %}>
-<input id="login-scan-id" type="hidden" value="{{ login_source.id if login_source else '' }}">
-<div class="login-action"><button class="btn" id="check-default-login" type="submit" aria-describedby="login-action-note">Check discovered devices</button>
-<p id="login-action-note">Starts checks on the devices above, with up to three reviewed credentials per device. Even one attempt may cause account lockout.</p></div>
-<details class="login-limits"><summary>Check limits and supported devices</summary>
-<p>All discovered device types are included, even those skipped by the vulnerability assessment. Run a fresh subnet scan if addresses may have changed. Unsupported devices appear without credential attempts. No additional devices or networks are scanned.</p>
-<p>Maximum three distinct configured credentials per device/IP, not three retries of the same password. Stop on success, lockout, or inconclusive responses. Previous checks and interrupted reservations are never automatically retried. A rejected login does not prove the password was changed.</p></details>
-</fieldset></form>
-<div id="login-result" role="status" aria-live="polite"></div>
-<div class="login-history"><h3 class="section">Batch results</h3>
-{% for batch in login_batches %}<details class="result-run" {% if loop.first %}open{% endif %}><summary><time datetime="{{ batch.created_at }}">{{ batch.created_at[:19] | replace('T', ' ') }} UTC</time><span class="result-badge" data-state="{{ batch.result.status }}">{{ batch.result.status }}</span><span class="result-meta">{{ batch.result.results | length }}/{{ batch.result.targets | length }} devices processed</span></summary>
-{% if batch.result.reason %}<p>{{ batch.result.reason }}</p>{% endif %}
-<div class="result-grid">{% for item in batch.result.results %}<article class="device-result"><header><h4>{{ item.target }}</h4><span class="result-badge" data-state="{{ item.status }}">{{ item.label or item.status | replace('_', ' ') }}</span></header><p class="result-meta">Attempt slots used: {{ item.attempts | default([]) | length }}/3</p>{{ attempt_details(item.attempts | default([])) }}{% if item.reason %}<p class="result-meta">{{ item.reason }}</p>{% endif %}{% if item.recommendation %}<p class="result-advice">{{ item.recommendation }}</p>{% endif %}</article>{% endfor %}</div>
-</details>{% else %}<p class="result-empty">No batch checks yet. Press Check discovered devices to start.</p>{% endfor %}</div>
-<div class="login-history"><h3 class="section">Recent login checks</h3>
-{% for audit in login_history %}{% set message = login_messages.get(audit.result.status, login_messages.inconclusive) %}
-<details class="result-run"><summary><strong>{{ audit.target }}</strong><span class="result-badge" data-state="{{ audit.result.status }}">{{ message[0] }}</span><span class="result-meta">{{ audit.created_at[:19] | replace('T', ' ') }} UTC</span></summary>
-{% if audit.result.attempts %}{{ attempt_details(audit.result.attempts) }}{% else %}{{ attempt_details([audit.result]) }}{% endif %}
-{% if audit.result.reason %}<p>{{ audit.result.reason }}</p>{% endif %}<p><strong>Recommendation:</strong> {{ message[1] }}</p></details>
-{% else %}<p>No default-login checks recorded.</p>{% endfor %}</div>
-</section>
+
 </div>
 {% endblock %}
 {% block scripts %}
 <script src="/static/app.js"></script>
 <script>
-document.getElementById('default-login-form').addEventListener('submit', async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    if (!form.reportValidity()) return;
-    const button = document.getElementById('check-default-login');
-    const output = document.getElementById('login-result');
-    if (button.disabled || button.matches(':disabled')) return;
-    button.disabled = true;
-    output.textContent = 'Queuing checks for all discovered devices…';
-    try {
-        const response = await fetch('/api/network-login-checks', {method:'POST',
-            headers:{...VulnSense.csrfHeaders(), 'Content-Type':'application/json'},
-            body:JSON.stringify({scan_id:document.getElementById('login-scan-id').value, approval:'CHECK_DISCOVERED_LOGINS'})});
-        const data = await response.json();
-        if (response.ok) {
-            output.textContent = 'Batch queued. Refresh results to view each device and its outcome. Do not submit again.';
-        } else {
-            output.textContent = typeof data.detail === 'string' ? data.detail : 'Check could not be submitted.';
-        }
-        if (!response.ok && response.status < 500 && response.status !== 409) button.disabled = false;
-    } catch (_) {
-        output.textContent = 'Connection failed; the attempt may already be reserved. Refresh results before taking further action. No retry performed.';
-    }
-});
 function selectedSubnets() {
     const narrowed = document.getElementById('narrow-subnets').value.trim();
     return narrowed ? narrowed.split(',').map(value => value.trim()).filter(Boolean)

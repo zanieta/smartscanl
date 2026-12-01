@@ -51,7 +51,13 @@ def progress(db,user,today):
     counts = dict(scoped.with_entities(Task.state,func.count(Task.id)).group_by(Task.state).all())
     total = sum(counts.values())
     due = scoped.filter(Task.due < today,Task.state.notin_(INACTIVE)).count()
+    # Count tasks, not events: repeated retests or a later fix must not inflate or erase recurrence.
+    reopened = db.query(Event.id).filter(Event.task_id == Task.id,
+        Event.snapshot["state"].as_string() == "reopened",
+        Event.snapshot["observation"].as_string().is_not(None)).exists()
+    recurring = scoped.filter(reopened).count()
     return {"as_of_utc":today.isoformat(),"tracked":total,"overdue":due,
+            "ever_reopened":recurring,
             "states":{state:counts.get(state,0) for state in STATES},
             "verified_percent":round(100*counts.get("verified_resolved",0)/total,1) if total else None}
 

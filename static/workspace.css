@@ -1,0 +1,75 @@
+:root {
+    --ink:#172f46; --muted:#596b7b; --edge:#dce4ea; --blue:#205f96; --navy:#102a40;
+    --brand-navy:var(--blue); --brand-navy-2:#194e7c; --brand-navy-light:#184f80;
+    --brand-green:#278278; --brand-green-dark:#216b63;
+    --bg:#f5f7f9; --paper:#fff; --surface-hover:#eff4f8;
+    --text:var(--ink); --text-muted:var(--muted); --text-faint:#596d7e;
+    --border:var(--edge); --border-strong:#becdda; --radius:10px; --radius-sm:6px;
+    --shadow:0 1px 3px #2036480a; --shadow-sm:var(--shadow);
+    --critical:#a62b43; --high:#b04330; --medium:#986416; --low:#326088;
+    --accepted:#25724f; --closed:#657585;
+}
+* {box-sizing:border-box}
+body {margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
+button,input,select,textarea {font-family:inherit}
+a {color:var(--blue);text-underline-offset:3px}
+:focus-visible {outline:3px solid #2588a0;outline-offset:3px}
+.skip-link {position:fixed;z-index:10;top:8px;left:8px;padding:8px;background:white;transform:translateY(-170%)}
+.skip-link:focus {transform:none}
+.s360-shell {display:grid;grid-template-columns:210px minmax(0,1fr);min-height:100vh;align-items:start}
+.s360-sidebar {display:flex;flex-direction:column;position:sticky;top:0;height:100vh;height:100dvh;overflow:auto;background:var(--navy);color:white;padding:26px 14px 12px}
+.s360-brand {display:flex;align-items:center;gap:9px;padding:0 8px;color:white;text-decoration:none;font-size:21px;font-weight:700;line-height:1.2;letter-spacing:-.035em}
+.s360-brand small {display:block;margin-top:4px;color:#b8c9d6;font-size:10px;letter-spacing:.12em}
+.s360-menu {display:none}
+.s360-navigation {display:flex;flex:1;flex-direction:column}
+.s360-navigation nav {display:block;margin:24px 0 16px}
+.s360-group + .s360-group {margin-top:16px}
+.s360-group p {margin:0 12px 7px;color:#a6bacb;font-size:10px;letter-spacing:.13em;text-transform:uppercase;font-weight:650}
+.s360-group a {display:block;text-decoration:none;color:#cad7e2;font-weight:500;font-size:14px;padding:8px 12px;border-radius:5px;margin:2px 0}
+.s360-group a:is(:hover,[aria-current]) {color:white;background:#20435c}
+.s360-group a[aria-current] {box-shadow:inset 3px 0 #64cec0}
+.s360-account {margin-top:auto;border-top:1px solid #365065;padding:14px 10px 0;overflow-wrap:anywhere}
+.s360-account small {display:block;color:#b8c9d6;font-size:12px}
+.s360-account button,.s360-menu {background:none;border:1px solid #557086;color:white;padding:5px 10px;border-radius:5px;cursor:pointer;font:inherit}
+.s360-account button {margin-top:8px}
+#workspace-content {width:100%;min-width:0;max-width:1590px;margin:0 auto;padding:32px clamp(18px,2.7vw,52px) 40px}
+.s360-kicker {font-size:12px;color:var(--muted);margin-bottom:5px}
+.s360-kicker span {color:#8494a0;margin:0 5px}
+.auth-screen {display:grid;min-height:100vh;place-items:center;padding:20px}
+.auth-panel {width:min(100%,430px);border:1px solid var(--edge);background:white;border-radius:12px;overflow:hidden}
+.auth-panel header {background:var(--navy);padding:20px}.auth-fields {padding:24px}
+.auth-fields h1 {margin:0;font-size:30px;line-height:1.2}.auth-fields p,.auth-fields .help {color:var(--muted)}
+.auth-fields .help {margin-top:16px}.auth-fields label {display:block;margin:12px 0 4px;font-weight:600}
+.auth-fields input:not([type=hidden]) {width:100%;min-height:44px;border:1px solid var(--border-strong);border-radius:6px;padding:8px 10px;font:inherit}
+.auth-fields button {min-height:44px;cursor:pointer}.auth-fields .btn-signin {width:100%;margin-top:18px;border:0;border-radius:6px;background:var(--blue);color:white;font:inherit;font-weight:600}
+.auth-fields [role=alert] {color:#972b34}.qr-wrap {text-align:center}.qr-wrap svg {max-width:100%;height:auto}.secret-box {overflow-wrap:anywhere;text-align:center;font-family:monospace}
+#workspace-content h1 {font-size:clamp(28px,2.3vw,38px);line-height:1.22;letter-spacing:-.045em;color:var(--ink);font-weight:700;overflow-wrap:anywhere}
+#workspace-content :is(h1,h2,h3,.finding-title,.t-num,.cc-scans,.empty-state .big) {font-family:inherit}
+#workspace-content .aw {max-width:none}
+#workspace-content :is(.card,.aw section) {min-width:0;border-radius:var(--radius);box-shadow:var(--shadow)}
+#workspace-content .card:has(>table) {overflow-x:auto}
+#workspace-content :is(.aw a,.aw summary) {font-weight:600}
+@media(max-width:850px) {
+    .s360-shell {grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+    .s360-sidebar {position:static;height:auto;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:8px 16px}
+    .s360-brand {padding:0;font-size:19px}
+    .s360-menu {display:block;min-height:44px}
+    .s360-navigation {display:none;grid-column:1/-1}
+    .s360-menu[aria-expanded=true]+.s360-navigation {display:flex}
+    .s360-navigation nav {margin:12px 0}
+    .s360-group {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+    .s360-group p {grid-column:1/-1}
+    .s360-group a,.s360-account button {min-height:44px}
+    #workspace-content {padding-top:20px}
+    #workspace-content .card-pad {padding:16px}
+}
+@media(max-width:650px) {
+    .record-table thead {position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+    .record-table,.record-table tbody,.record-table tr {display:block}
+    .record-table tr+tr {border-top:1px solid var(--edge);margin-top:10px;padding-top:10px}
+    .record-table td {display:block;border:0;padding:5px 0}
+    .record-table td[data-label] {display:grid;grid-template-columns:5rem minmax(0,1fr);align-items:center;gap:0 10px;text-align:left!important;overflow-wrap:anywhere}
+    .record-table td[data-label]::before {content:attr(data-label);color:var(--muted);font-size:12px;font-weight:600}
+    .record-table td[data-label]>* {grid-column:2;justify-self:start}
+    .record-table .act a,.record-table .act button,.record-table .vuln-name {display:inline-flex;align-items:center;min-height:44px}
+}

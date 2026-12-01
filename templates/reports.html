@@ -23,16 +23,16 @@
         <h1 class="page-title">Reports</h1>
         <div class="page-sub">Completed scans, ready to view or export as a branded PDF.</div>
     </div>
-    <div style="display:flex; gap:0.6rem;">
+    {% if user.role in ('admin','analyst') %}<div style="display:flex; gap:0.6rem;">
         <a href="/pc" class="btn btn-ghost">+ PC Scan</a>
         <a href="/web" class="btn">+ Web Scan</a>
-    </div>
+    </div>{% endif %}
 </div>
 
 <section class="card card-pad">
-    <table>
+    <table class="record-table" aria-label="Scan reports">
         <thead><tr><th>Scan</th><th>Target</th><th>Severity</th><th>Findings</th><th style="text-align:right">Report</th></tr></thead>
-        <tbody id="reports-body"></tbody>
+        <tbody id="reports-body"><tr><td colspan="5" role="status">Loading reports…</td></tr></tbody>
     </table>
 </section>
 {% endblock %}
@@ -51,19 +51,21 @@ function sevDots(s) {
 }
 
 (async function () {
-    const scans = await VulnSense.loadAllScans();
     const tbody = document.getElementById('reports-body');
+    let scans;
+    try { scans = await VulnSense.loadAllScans(true); }
+    catch { tbody.innerHTML = '<tr><td colspan="5" role="alert">Reports could not be loaded. Refresh to try again.</td></tr>'; return; }
     if (!scans.length) {
         tbody.innerHTML = '<tr><td colspan="5"><div class="empty-state"><div class="big">No reports yet</div>Run a PC or Web scan to generate your first report.</div></td></tr>';
         return;
     }
     tbody.innerHTML = scans.slice().reverse().map(s => `
         <tr>
-            <td><span class="type-chip ${s.type === 'PC' ? 'type-pc' : 'type-web'}" style="font-size:0.64rem;font-weight:800;padding:0.18rem 0.45rem;border-radius:6px;background:${s.type === 'PC' ? 'rgba(17,23,140,0.1)' : 'rgba(140,198,63,0.18)'};color:${s.type === 'PC' ? 'var(--brand-navy)' : 'var(--brand-green-dark)'}">${s.type}</span></td>
-            <td><div class="scan-target mono" style="font-size:0.84rem">${VulnSense.esc(s.label)}</div><div class="meta" style="font-size:0.76rem;color:var(--text-muted)">${VulnSense.esc(s.subLabel)}</div></td>
-            <td>${sevDots(s)}</td>
-            <td>${(s.findings || []).length}</td>
-            <td style="text-align:right"><span class="act"><a class="html" href="${s.reportUrl}">View</a><a class="pdf" href="${s.pdfUrl}" target="_blank">PDF</a>${IS_ADMIN ? `<button class="del" data-delete-scan="${VulnSense.esc(s.scan_id)}">Delete</button>` : ''}</span></td>
+            <td data-label="Scan"><span class="type-chip ${s.type === 'PC' ? 'type-pc' : 'type-web'}" style="font-size:0.64rem;font-weight:800;padding:0.18rem 0.45rem;border-radius:6px;background:${s.type === 'PC' ? 'rgba(17,23,140,0.1)' : 'rgba(140,198,63,0.18)'};color:${s.type === 'PC' ? 'var(--brand-navy)' : 'var(--brand-green-dark)'}">${s.type}</span></td>
+            <td data-label="Target"><div class="scan-target mono" style="font-size:0.84rem">${VulnSense.esc(s.label)}</div><div class="meta" style="font-size:0.76rem;color:var(--text-muted)">${VulnSense.esc(s.subLabel)}</div></td>
+            <td data-label="Severity">${sevDots(s)}</td>
+            <td data-label="Findings">${(s.findings || []).length}</td>
+            <td data-label="Report" style="text-align:right"><span class="act"><a class="html" href="${s.reportUrl}">View</a><a class="pdf" href="${s.pdfUrl}" target="_blank">PDF</a>${IS_ADMIN ? `<button class="del" data-delete-scan="${VulnSense.esc(s.scan_id)}">Delete</button>` : ''}</span></td>
         </tr>`).join('');
 
     // Admin-only: delete a scan, then reload so the list reflects server state.

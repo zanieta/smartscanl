@@ -8,6 +8,7 @@
 {% block body %}
     <form method="post" action="/2fa/verify">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="code">Authenticator code</label>
         <input id="code" name="code" type="text" class="code-input" inputmode="numeric"
                autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
                placeholder="000000" required autofocus>

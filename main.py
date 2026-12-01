@@ -400,7 +400,7 @@ def report_breakdown(request: Request):
     user = require_user(request)
     with SessionLocal() as db:
         metrics=dashboard_counts(db,user,datetime.now(timezone.utc).date())
-    return _page(request, "overview.html", "dashboard", user, metrics=metrics)
+    return _page(request, "overview.html", "breakdown", user, metrics=metrics)
 
 
 @app.get("/pc", response_class=HTMLResponse)
@@ -657,27 +657,10 @@ def network_discovery_page(request: Request):
     except ValueError as exc:
         subnet_choices, scope_error = [], str(exc)
     with SessionLocal() as db:
-        runs = db.query(DiscoveryRun).order_by(DiscoveryRun.started_at.desc()).limit(20).all()
-        audits = db.query(DeviceAudit).order_by(DeviceAudit.created_at.desc()).limit(20).all()
         network_runs = db.query(NetworkScanRun).order_by(NetworkScanRun.started_at.desc()).limit(20).all()
-        from scanner import device_audit
-        login_profiles, login_profile_error = [], ''
-        try:
-            login_profiles = [{'id': p.id, 'model': p.model} for p in device_audit.profiles()]
-        except (ValueError, OSError):
-            login_profile_error = 'Login profile configuration is invalid. Ask the server administrator to review it.'
-        login_history = db.query(DeviceAudit).filter_by(action='check-default').order_by(DeviceAudit.created_at.desc()).limit(20).all()
-        from scripts.check_network_logins import latest_scan
-        login_source = latest_scan(db)
-        login_batches = db.query(DeviceAudit).filter_by(action='login-batch').order_by(DeviceAudit.created_at.desc()).limit(20).all()
-        return _page(request, "network.html", "network", user, runs=runs,
-                     login_source=login_source, login_batches=login_batches,
-                     login_profiles=login_profiles, login_profile_error=login_profile_error,
-                     login_history=login_history,
-                     login_messages=device_audit.LOGIN_RESULTS,
+        return _page(request, "network.html", "network", user,
                      subnet_choices=subnet_choices, scope_error=scope_error,
                      network_runs=network_runs,
-                     audits=audits, audit_enabled=os.getenv('DEVICE_AUDIT_ENABLED', '0') == '1',
                      enabled=os.getenv("NETWORK_DISCOVERY_ENABLED", "0") == "1",
                      ranges=os.getenv("NETWORK_DISCOVERY_CIDRS", ""))
 
@@ -750,60 +733,29 @@ def start_discovery(request: Request, tasks: BackgroundTasks,
 
 # ===================== scans (login + token required) =====================
 
-class LoginBatchRequest(BaseModel):
-    scan_id: str = Field(min_length=1, max_length=100)
-    approval: str
-
-
-@app.post('/api/network-login-checks', status_code=202)
-def start_login_batch(payload: LoginBatchRequest, request: Request, tasks: BackgroundTasks,
-                      user: User = Depends(require_admin_api)):
-    _check_csrf(request)
-    if payload.approval != 'CHECK_DISCOVERED_LOGINS':
-        raise HTTPException(status_code=422, detail='Explicit approval for the discovered devices is required.')
-    from scripts import check_network_logins
-    try:
-        key = check_network_logins.enqueue(payload.scan_id, user.id)
-    except (ValueError, OSError):
-        raise HTTPException(status_code=422, detail='Review enabled auditing, approved scope, profiles and latest scan. Refresh before trying again.')
-    if key is None:
-        raise HTTPException(status_code=409, detail='A login batch is already queued or running. Interrupted batches require administrator review.')
-    tasks.add_task(check_network_logins.run, key)
-    return {'run_id': key}
-
-
 class DeviceAuditRequest(BaseModel):
     target: str
-    profile_id: str = ''
     identity_profile_id: str = ''
     approval: str = ''
 
 
-@app.post('/api/devices/{action}')
-def audit_device(action: str, payload: DeviceAuditRequest, request: Request,
+@app.post('/api/devices/identify')
+def audit_device(payload: DeviceAuditRequest, request: Request,
                  user: User = Depends(require_admin_api)):
     _check_csrf(request)
-    if action not in {'identify', 'check-default'}:
-        raise HTTPException(status_code=404, detail='Unknown device action.')
+    action = 'identify'
     if os.getenv('DEVICE_AUDIT_ENABLED', '0') != '1':
         raise HTTPException(status_code=403, detail='Device auditing is disabled on this server.')
     from scanner import device_audit
     from sqlalchemy.exc import IntegrityError
-    profile = None
     identity_profile = None
     try:
         target = device_audit.validate_target(payload.target)
-        if action == 'identify' and payload.identity_profile_id:
+        if payload.identity_profile_id:
             from scanner.identity_profiles import load_profiles
             identity_profile = next((p for p in load_profiles() if p.id == payload.identity_profile_id), None)
             if identity_profile is None:
                 raise HTTPException(status_code=422, detail='No reviewed identification profile selected.')
-        if action == 'check-default':
-            if payload.approval != 'CHECK_DEFAULT_LOGIN':
-                raise HTTPException(status_code=422, detail='Explicit approval is required.')
-            profile = next((p for p in device_audit.profiles() if p.id == payload.profile_id), None)
-            if profile is None:
-                raise HTTPException(status_code=422, detail='No supported reviewed profile selected.')
     except (ValueError, OSError):
         raise HTTPException(status_code=422, detail='Invalid target or device-profile configuration.')
     # Unique persistent key reserves budget before any network activity; survives
@@ -821,16 +773,10 @@ def audit_device(action: str, payload: DeviceAuditRequest, request: Request,
             db.rollback()
             raise HTTPException(status_code=409, detail='Attempt limit reached for this device. No request sent.')
         try:
-            if action == 'identify':
-                result = device_audit.identify(target, identity_profile) if identity_profile else device_audit.identify(target)
-            else:
-                result = device_audit.check_default(target, profile)
+            result = device_audit.identify(target, identity_profile) if identity_profile else device_audit.identify(target)
         except Exception:
             # Never expose request objects, credentials or device-controlled errors.
             result = {'status': 'inconclusive', 'reason': 'Connection, certificate or response validation failed. No retry performed.'}
-        if action == 'check-default':
-            label, recommendation = device_audit.LOGIN_RESULTS.get(result['status'], device_audit.LOGIN_RESULTS['inconclusive'])
-            result = {**result, 'profile_id': profile.id, 'label': label, 'recommendation': recommendation}
         row.result = result
         db.commit()
         logging.getLogger(__name__).warning('Device audit action=%s target=%s admin=%s status=%s',

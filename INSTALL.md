@@ -278,10 +278,7 @@ The last command should report a non-zero CVE row count and a sync age within
 | `nginx -t` fails | `APP_HOST` unset or wrong | Fix `server_name` in `/etc/nginx/sites-available/vulnsense` |
 # Optional RC8 device audits
 
-Identification and approved default-login checks are separate, disabled-by-default
-admin actions. See `DEVICE-AUDIT.md` in the Linux release (source guide:
-`docs/device-audit-rc8.md`).
-No verified vendor profiles are bundled, and upgrading does not enable login checks.
+Unauthenticated identification remains available. RC11 removes device credential trials, including both API entry points and the old background worker. Existing administrator settings and history are preserved.
 
 ## Ubuntu milestone upgrade note
 

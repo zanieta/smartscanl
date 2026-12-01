@@ -75,7 +75,8 @@ def test_file_permission_workflow_across_agent_versions(workspace,tenant_env):
     client,user,_,asset=workspace
     finding="file.mode.shadow"
     with tenant_env[2]() as db:
-        for day,mode,profile in [(4,"0644",FILE_PROFILE),(5,None,PROFILE),(6,"0640",FILE_PROFILE),(7,"0644",FILE_PROFILE)]:
+        for day,mode,profile in [(4,"0644",FILE_PROFILE),(5,None,PROFILE),(6,"0640",FILE_PROFILE),(7,"0644",FILE_PROFILE),
+                                 (8,"0644",FILE_PROFILE),(9,"0640",FILE_PROFILE)]:
             store.persist_scan(db,dict(scan_id=f"f{day}",created_at=f"2026-01-0{day}T00:00:00Z",
                 profile=profile,host="node-a",installation="b"*64,
                 controls=[] if mode is None else [dict(id=finding,observed=mode,expected=file_policy("shadow")[1],
@@ -85,11 +86,16 @@ def test_file_permission_workflow_across_agent_versions(workspace,tenant_env):
     assert finding in client.get(asset+"?observation=f4").text
     user.id,user.role=4,"analyst"
     task=client.post(asset+"/work",data={"finding":finding,"observation":"f4"}).headers["location"]
-    for revision,sid in [(1,"f5"),(2,"f6"),(3,"f7")]:
+    progress="/remediation/progress?fmt=json"
+    for revision,sid in enumerate(("f5","f6","f7","f8","f9"),1):
         assert client.post(task+"/verify",data={"observation":sid,"revision":revision}).status_code==303
         detail=client.get(task).text
-        assert {1:"not verified",2:"verified resolved",3:"reopened"}[revision] in detail.lower()
+        assert {1:"not verified",2:"verified resolved",3:"reopened",4:"reopened",5:"verified resolved"}[revision] in detail.lower()
+        summary=client.get(progress).json()
+        assert summary["ever_reopened"]==int(revision>=3)
+        assert summary["states"]["reopened"]==int(revision in (3,4))
     user.id,user.role=3,"customer"
+    assert client.get(progress).json()["ever_reopened"]==0
     assert client.get(task).status_code==404 and client.get("/api/ubuntu-evidence/f4/export/json").status_code==404
 
 
@@ -190,7 +196,10 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
     nonce=secrets.token_hex(32)
     async def fixture_app(scope,receive,send):
         if (scope["type"]!="http" or scope["method"] not in ("GET","POST") or
-                (scope["path"] not in ("/","/fleet","/login","/2fa/verify") and not scope["path"].startswith(("/assets","/static/","/static-dashboard/","/remediation","/api/ubuntu-evidence/"))) or
+                (scope["path"] not in ("/","/fleet","/login","/2fa/verify","/risks","/reports","/dashboard/reports",
+                                       "/pc","/web","/clients","/tokens","/admin/users","/admin/network",
+                                       "/api/scans","/api/web-scans","/api/scans-by-client") and
+                 not scope["path"].startswith(("/assets","/report/","/web-report/","/static/","/static-dashboard/","/remediation","/api/ubuntu-evidence/"))) or
                 dict(scope["headers"]).get(b"x-qa")!=nonce.encode()):
             await send({"type":"http.response.start","status":403,"headers":[]})
             await send({"type":"http.response.body","body":b""})
@@ -213,8 +222,26 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                 errors=[]
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
-                page.on("requestfailed",lambda r:errors.append(r.url))
+                def failed(request):
+                    # Chromium cancels in-flight icon fetches when leaving a page.
+                    # Check the actual SVG response and decoded image on settled pages below.
+                    if (request.url==base+"/static-dashboard/icon.svg" and
+                            request.failure=="net::ERR_ABORTED" and request.resource_type in ("image","other")):
+                        return
+                    errors.append((request.url,request.resource_type,request.failure))
+                page.on("requestfailed",failed)
                 page.on("response",lambda r:errors.append(str(r.status)) if r.status>=400 else None)
+                icon=page.request.get(base+"/static-dashboard/icon.svg")
+                assert icon.ok and "<svg" in icon.text()
+                user.id,user.role=1,"admin"
+                for width in (375,768,1280,1440):
+                    page.set_viewport_size({"width":width,"height":900})
+                    for path,label in (("/pc","PC Scan"),("/web","Web Scan"),("/clients","Clients"),
+                                       ("/tokens","Tokens"),("/admin/users","Accounts"),("/admin/network","Network discovery")):
+                        page.goto(base+path,wait_until="networkidle")
+                        assert page.locator("nav [aria-current=page]").text_content()==label
+                        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(width,path)
+                user.id,user.role=2,"customer"
                 for width in [375,768,1280,1440]:
                     page.set_viewport_size({"width":width,"height":900})
                     page.goto(base+"/assets")
@@ -222,10 +249,10 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                         page.get_by_role("button",name="Menu").click()
                         page.get_by_role("link",name="Assets",exact=True).click()
                     page.get_by_role("link",name="node-a").click()
-                    assert page.get_by_text("fixture-package",exact=True).is_visible()
+                    page.get_by_text("fixture-package",exact=True).wait_for()
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     page.get_by_role("link",name="Compare as baseline").click()
-                    assert page.get_by_text("Verified resolved",exact=True).is_visible()
+                    page.get_by_text("Verified resolved",exact=True).wait_for()
                     page.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"assets-{width}.png"))
                 user.id,user.role=4,"analyst"
                 page.goto(base+asset+"?observation=obs-1")
@@ -236,7 +263,7 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                 page.get_by_text("Change window booked",exact=True).wait_for(timeout=5000)
                 page.get_by_role("link",name="Remediation queue",exact=False).click()
                 page.get_by_role("link",name="Overdue only").click()
-                assert page.get_by_text("fs.protected_symlinks",exact=True).is_visible()
+                page.get_by_text("fs.protected_symlinks",exact=True).wait_for()
                 page.get_by_role("link",name="fs.protected_symlinks").click()
                 page.get_by_role("button",name="Record retest").click()
                 page.get_by_text("Retest recorded: verified resolved",exact=False).first.wait_for()
@@ -265,24 +292,33 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                     db.commit()
                 page.context.clear_cookies()
                 assert page.request.get(base+"/",max_redirects=0).status==303
-                for path,fields,expected in [("/login",{"username":"u2","password":pw},"/2fa/verify"),
-                                              ("/2fa/verify",{},"/")]:
-                    token=re.search(r'name="csrf_token" value="([^"]+)"',page.request.get(base+path).text()).group(1)
-                    if not fields: fields={"code":pyotp.TOTP(secret).now()}
-                    response=page.request.post(base+path,form={**fields,"csrf_token":token},max_redirects=0)
-                    assert response.status==303 and response.headers["location"]==expected
+                page.goto(base+"/login")
+                page.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/"sign-in.png"))
+                page.get_by_label("Username").fill("u2")
+                page.get_by_label("Password").fill(pw)
+                page.get_by_role("button",name="Sign in",exact=True).click()
+                page.wait_for_url(base+"/2fa/verify")
+                page.get_by_label("Authenticator code").fill(pyotp.TOTP(secret).now())
+                page.wait_for_url(base+"/")
                 for width in (375,768,1280,1440):
                     page.set_viewport_size({"width":width,"height":900})
                     page.goto(base+"/")
-                    assert page.get_by_role("heading",name="Security overview").is_visible()
-                    assert page.get_by_role("link",name="Recorded assets 1 Hosts and websites").is_visible()
+                    page.get_by_role("heading",name="Security overview").wait_for()
+                    page.get_by_role("link",name="Recorded assets 1 Hosts and websites").wait_for()
                     assert "node-b" not in page.locator("body").inner_text()
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     page.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"dashboard-{width}.png"))
+                    _check_workspace_shell(page,base,width,asset,Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path))
+                page.goto(base+"/")
                 page.get_by_role("link",name="fs.protected_symlinks",exact=True).click()
-                assert page.get_by_text("Verified resolved",exact=True).first.is_visible()
+                page.get_by_text("Verified resolved",exact=True).first.wait_for()
                 page.get_by_role("link",name="View supporting observation").click()
-                assert page.get_by_role("heading",name="node-a").is_visible()
+                page.get_by_role("heading",name="node-a").wait_for()
+                for payload,expected in [('{}',"Reports could not be loaded"),('{"scans":[]}',"No reports yet")]:
+                    page.route("**/api/*scans",lambda route:route.fulfill(content_type="application/json",body=payload))
+                    page.goto(base+"/reports",wait_until="networkidle")
+                    page.get_by_text(expected,exact=False).wait_for()
+                    page.unroute("**/api/*scans")
                 if os.getenv("CONSOLE_MEDIA_DIR"):
                     _record_walkthrough(browser,page,base,nonce,asset,local,Path(os.environ["CONSOLE_MEDIA_DIR"]))
                 assert not errors,errors
@@ -292,9 +328,42 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
             worker.join(timeout=5)
 
 
+def _check_workspace_shell(page,base,width,asset,out):
+    """Catch a return to the old layout, even when every data assertion still passes."""
+    brand=page.locator(".s360-brand")
+    reference=brand.screenshot()
+    menu=page.get_by_role("button",name="Menu",exact=True)
+    for path,current in [("/","Dashboard"),("/assets","Assets"),(asset,"Assets"),("/risks","Findings"),
+                         ("/remediation","Remediation"),("/reports","Reports"),("/dashboard/reports","Report breakdown"),
+                         ("/fleet","Scanner fleet")]:
+        page.goto(base+path,wait_until="networkidle")
+        assert page.locator(".s360-sidebar").evaluate("e => getComputedStyle(e).backgroundColor")=="rgb(16, 42, 64)"
+        assert brand.locator("img").evaluate("img => img.complete && img.naturalWidth > 0")
+        assert brand.screenshot()==reference, (width,path)
+        if width<=850:
+            menu.click()
+        nav=page.get_by_role("navigation",name="Workspace")
+        assert nav.is_visible() and nav.locator('[aria-current="page"]').inner_text()==current
+        assert nav.get_by_text("Accounts",exact=True).count()==0
+        if width<=850:
+            page.keyboard.press("Escape")
+            assert not nav.is_visible() and menu.evaluate("e => document.activeElement===e")
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(path,width)
+        if path=="/reports":
+            view=page.get_by_role("link",name="View",exact=True).first
+            view.wait_for()
+        if path in ("/fleet","/reports","/risks"):
+            page.screenshot(path=str(out/f"{path[1:]}-{width}.png"))
+        if path=="/reports":
+            view.click()
+            page.get_by_role("heading",name="Executive Summary").wait_for()
+            assert page.locator("nav [aria-current=page]").inner_text()=="Reports"
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
 def _record_walkthrough(browser,page,base,nonce,asset,local,out):
     """Optional evidence capture: only disposable fixtures, no login screen or session export."""
-    from datetime import date,timedelta
+    from datetime import datetime,timezone,timedelta
     from uuid import uuid4
     from db import store,remediation as r
     from db.models import Asset,User
@@ -319,7 +388,7 @@ def _record_walkthrough(browser,page,base,nonce,asset,local,out):
         person=db.get(User,4)
         c=next(c for c in review(sample,1)["checks"] if c["id"]=="file.mode.shadow")
         key=r.begin(db,a,sid,c["id"],c["case_id"],person)
-        r.edit(db,person,key,1,"awaiting_retest",(date.today()-timedelta(days=1)).isoformat(),False,"Fixture change under review.")
+        r.edit(db,person,key,1,"awaiting_retest",(datetime.now(timezone.utc).date()-timedelta(days=1)).isoformat(),False,"Fixture change under review.")
         store.persist_scan(db,dict(scan_id="site-example",url="https://sample.example",created_at="2026-11-29T08:00:00Z",
             findings=[dict(cve_id="CVE-2099-9000",severity="High")]),"web",client_id=1)
     ctx=browser.new_context(storage_state=page.context.storage_state(),extra_http_headers={"x-qa":nonce},
@@ -336,7 +405,7 @@ def _record_walkthrough(browser,page,base,nonce,asset,local,out):
         # Playback hold only; assertions and locators, not sleeps, determine readiness.
         tab.wait_for_timeout(1100)
     tab.goto(base+"/")
-    assert tab.get_by_role("heading",name="Security overview").is_visible()
+    tab.get_by_role("heading",name="Security overview").wait_for()
     capture("01-dashboard")
     tab.get_by_role("link",name="CVE-2099-9000",exact=True).click()
     tab.get_by_text("CVE-2099-9000",exact=True).first.click()
@@ -349,10 +418,10 @@ def _record_walkthrough(browser,page,base,nonce,asset,local,out):
     tab.goto(base+"/remediation/"+key)
     capture("04-manual-guide","Manual remediation guide")
     tab.goto(base+"/remediation?overdue=true")
-    assert tab.get_by_text("file.mode.shadow",exact=True).is_visible()
+    tab.get_by_text("file.mode.shadow",exact=True).wait_for()
     capture("05-overdue")
     tab.get_by_role("link",name="Remediation progress report").click()
-    assert tab.get_by_role("heading",name="Work summary").is_visible()
+    tab.get_by_role("heading",name="Work summary").wait_for()
     capture("06-progress")
     for fmt in ("pdf","json"):
         response=tab.request.get(base+"/remediation/progress?fmt="+fmt)
@@ -362,7 +431,7 @@ def _record_walkthrough(browser,page,base,nonce,asset,local,out):
     tab.get_by_role("link",name="fs.protected_symlinks",exact=True).click()
     capture("07-retest-history","Activity history")
     tab.goto(base+"/fleet")
-    assert tab.get_by_text("Contact overdue",exact=True).is_visible()
+    tab.get_by_text("Contact overdue",exact=True).wait_for()
     capture("08-fleet")
     for width in (375,768,1280,1440):
         tab.set_viewport_size({"width":width,"height":900})

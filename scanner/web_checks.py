@@ -77,7 +77,7 @@ def _parse_cookie(raw: str) -> Dict[str, Any]:
 def parse_web_result(raw: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize the raw scan dict into a clean structure for checks + report."""
     headers = raw.get("headers", {})
-    cookies = [_parse_cookie(c) for c in raw.get("set_cookie", [])]
+    cookies = raw["cookies"] if "cookies" in raw else [_parse_cookie(c) for c in raw.get("set_cookie", [])]
     return {
         "url": raw.get("input_url", "Unknown"),
         "final_url": raw.get("final_url", raw.get("input_url", "Unknown")),

@@ -28,7 +28,8 @@ def progress_pdf(report,states):
     lines=[f"Workspace scope | {report['as_of_utc']} UTC",f"Tracked: {report['tracked']}     Past due: {report['overdue']}",
            "Current state of tracked work",*(f"{label}: {report['states'][key]}" for key,label in states.items()),
            "Verified share: "+(f"{report['verified_percent']}%" if report["tracked"] else "No tracked work"),
-           "Exceptions are not fixes. Counts describe current status, not historical events."]
+           f"Ever reopened by retest: {report['ever_reopened']} distinct tracked findings",
+           "Includes findings fixed again. Exceptions are not fixes."]
     for i,line in enumerate(lines): doc.drawString(48,693-i*26,line)
     doc.showPage()
     doc.save()

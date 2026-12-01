@@ -94,6 +94,8 @@ def main() -> int:
                                 "csrf_token": form_token(bg_client.get("/login"))})
             home = bg_client.get("/")
             dashboard_css = bg_client.get("/static-dashboard/dashboard.css")
+            workspace_css = bg_client.get("/static/workspace.css")
+            workspace_js = bg_client.get("/static/workspace.js")
             assets = bg_client.get("/assets")
             queue = bg_client.get("/remediation")
             fleet = bg_client.get("/fleet")
@@ -123,6 +125,9 @@ def main() -> int:
         "installed asset inventory": assets.status_code == 200 and "Asset inventory" in assets.text,
         "signed-in Security360 dashboard": "<h1>Security overview</h1>" in home.text and "Remediation work" in home.text,
         "installed Security360 layout": dashboard_css.status_code == 200 and ".panels" in dashboard_css.text,
+        "shared workspace navigation": workspace_css.status_code == workspace_js.status_code == 200
+            and ".s360-sidebar" in workspace_css.text and "aria-expanded" in workspace_js.text
+            and all('class="s360-sidebar"' in page.text for page in (home, assets, queue, fleet)),
         "installed remediation queue": queue.status_code == 200 and "Tracked findings" in queue.text,
         "installed heartbeat inventory": fleet.status_code == 200 and "Registered scanners" in fleet.text,
         "signed-in progress PDF": progress.status_code == 200 and progress.content.startswith(b"%PDF"),

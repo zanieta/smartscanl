@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Risks{% endblock %}
+{% block title %}Findings{% endblock %}
 {% block style %}
     .filters { display: flex; gap: 0.5rem; margin-bottom: 1.2rem; flex-wrap: wrap; }
     .chip {
@@ -27,10 +27,10 @@
 {% block body %}
 <div class="page-head">
     <div>
-        <h1 class="page-title">Risks</h1>
-        <div class="page-sub">Every finding across your PC and Web scans. Accept a risk to acknowledge it and drop it from the open counts.</div>
+        <h1 class="page-title">Findings</h1>
+        <div class="page-sub">Findings from host and website assessments in your workspace.</div>
     </div>
-    <a href="/pc" class="btn">+ New Scan</a>
+    {% if user.role in ('admin','analyst') %}<a href="/pc" class="btn">+ New scan</a>{% endif %}
 </div>
 
 <div class="filters" id="filters">
@@ -43,9 +43,9 @@
 </div>
 
 <section class="card card-pad">
-    <table>
+    <table class="record-table" aria-label="Findings">
         <thead><tr><th style="width:64px">Threat</th><th>Vulnerability</th><th>Target</th><th style="width:72px">CVSS</th><th style="width:120px;text-align:right">Status</th></tr></thead>
-        <tbody id="risk-body"></tbody>
+        <tbody id="risk-body"><tr><td colspan="5" role="status">Loading findings…</td></tr></tbody>
     </table>
 </section>
 {% endblock %}
@@ -77,7 +77,8 @@ function render() {
     tbody.innerHTML = rows.map(({ r, i }) => {
         const f = r.finding;
         const accepted = VulnSense.isAccepted(f);
-        const k = accepted ? 'accepted' : String(f.severity || 'unknown').toLowerCase();
+        const severity = String(f.severity || '').toLowerCase();
+        const k = accepted ? 'accepted' : ['critical','high','medium','low'].includes(severity) ? severity : 'unknown';
         const isCve = String(f.cve_id || '').toUpperCase().startsWith('CVE-');
         const meter = accepted
             ? `<span class="badge sev-accepted"><span class="d"></span>Accepted</span>`
@@ -87,16 +88,16 @@ function render() {
             ? `<button class="act-btn undo" data-i="${i}" data-accept="0">Undo</button>`
             : `<button class="act-btn" data-i="${i}" data-accept="1">Accept Risk</button>`;
         return `<tr class="${accepted ? 'is-accepted' : ''}">
-            <td>${meter}</td>
-            <td>
+            <td data-label="Threat">${meter}</td>
+            <td data-label="Finding"><div>
                 <div class="vuln-src">${r.scan.type === 'PC' ? 'Nmap / CVE' : 'ZAP Passive'}</div>
-                <div class="vuln-name" onclick="location.href='${r.scan.reportUrl}'">${VulnSense.esc(f.description || f.cve_id || 'Finding')}</div>
+                <a class="vuln-name" href="${r.scan.reportUrl}">${VulnSense.esc(f.description || f.cve_id || 'Finding')}</a>
                 <span class="badge sev-${k}" style="margin-top:0.3rem"><span class="d"></span>${VulnSense.cap(k)}</span>
                 ${isCve ? `<span class="cvss-pill mono"> · ${VulnSense.esc(f.cve_id)}</span>` : ''}
-            </td>
-            <td class="mono" style="color:var(--brand-navy);font-size:0.82rem">${VulnSense.esc(r.scan.label)}</td>
-            <td class="cvss-pill">${f.cvss != null && f.cvss !== '' ? f.cvss : 'N/A'}</td>
-            <td style="text-align:right">${btn}</td>
+            </div></td>
+            <td data-label="Target" class="mono" style="color:var(--brand-navy);font-size:0.82rem">${VulnSense.esc(r.scan.label)}</td>
+            <td data-label="CVSS" class="cvss-pill">${f.cvss != null && f.cvss !== '' ? VulnSense.esc(f.cvss) : 'N/A'}</td>
+            <td data-label="Status" style="text-align:right">${btn || (accepted ? 'Accepted' : 'Open')}</td>
         </tr>`;
     }).join('');
 
@@ -121,7 +122,9 @@ async function onToggle(e) {
 }
 
 (async function () {
-    const scans = await VulnSense.loadAllScans();
+    let scans;
+    try { scans = await VulnSense.loadAllScans(true); }
+    catch { document.getElementById('risk-body').innerHTML = '<tr><td colspan="5" role="alert">Findings could not be loaded. Refresh to try again.</td></tr>'; return; }
     scans.forEach(s => (s.findings || []).forEach(f => ALL.push({ scan: s, finding: f })));
     const order = { critical: 0, high: 1, medium: 2, low: 3 };
     ALL.sort((a, b) => (order[(a.finding.severity || '').toLowerCase()] ?? 9) - (order[(b.finding.severity || '').toLowerCase()] ?? 9));

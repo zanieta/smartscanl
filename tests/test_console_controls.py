@@ -84,7 +84,6 @@ def test_emergency_secret_never_logged_or_applied_to_an_ordinary_account(ctx,mon
 @pytest.mark.parametrize(("method","path","body"),[
     ("POST","/api/discovery",None),
     ("POST","/api/network-scans",{"networks":["192.0.2.0/30"],"approval":""}),
-    ("POST","/api/network-login-checks",{"scan_id":"fixture","approval":""}),
     ("POST","/api/devices/identify",{"target":"192.0.2.1"}),
     ("DELETE","/api/scans/fixture",None),
 ])
@@ -99,6 +98,17 @@ def test_existing_admin_api_deny_matrix(ctx,method,path,body):
     user.role="admin"
     assert client.request(method,path,json=body).status_code==403
     db.assert_not_called()
+
+
+def test_no_device_credential_routes_even_for_admin(ctx):
+    client, _, _, _ = ctx
+    login(client)
+    headers={"X-CSRF-Token":token(client.get("/risks"))}
+    for path in ("/api/network-login-checks","/api/devices/check-default"):
+        assert client.post(path,json={"target":"192.0.2.1"},headers=headers).status_code==404
+    from scripts import check_network_logins
+    from scanner import device_audit
+    assert not hasattr(check_network_logins,"run") and not hasattr(device_audit,"check_default")
 
 
 def test_logout_rotation_and_redirect(ctx):

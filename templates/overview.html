@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Dashboard{% endblock %}
+{% block title %}Report breakdown{% endblock %}
 {% block style %}
     .tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; margin-bottom: 1.8rem; }
     @media (max-width: 1040px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
@@ -16,11 +16,12 @@
     }
     .tile .t-label { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.01em; opacity: 0.95; }
     .tile .t-num { font-family: 'Fraunces', serif; font-size: 2.7rem; font-weight: 600; line-height: 1; }
-    .tile.t-critical { background: linear-gradient(160deg, #8b4bf0, #6d28d9); }
-    .tile.t-high { background: linear-gradient(160deg, #ef5a5f, #d83a3f); }
-    .tile.t-medium { background: linear-gradient(160deg, #fb7a1e, #e85d04); }
-    .tile.t-low { background: linear-gradient(160deg, #ecc02a, #d4a017); color: #3a2f00; }
-    .tile.t-accepted { background: linear-gradient(160deg, #3cb179, #239d63); }
+    .tile {background:var(--paper);border:1px solid var(--edge);color:var(--ink);text-decoration:none}
+    .tile .t-label {color:var(--muted)}
+    a.tile:hover {border-color:var(--blue)}
+    .tile.t-critical {border-top:3px solid var(--critical)} .tile.t-high {border-top:3px solid var(--high)}
+    .tile.t-medium {border-top:3px solid var(--medium)} .tile.t-low {border-top:3px solid var(--low)}
+    .tile.t-accepted {border-top:3px solid var(--accepted)}
 
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; align-items: start; }
     @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
@@ -64,7 +65,7 @@
 {% block body %}
 <div class="page-head">
     <div>
-        <h1 class="page-title">Dashboard</h1>
+        <h1 class="page-title">Report breakdown</h1>
         <div class="page-sub">Host and website report findings &nbsp;·&nbsp; <span id="total-label">Loading…</span></div>
     </div>
     {% if user.role in ['admin','analyst'] %}<div style="display:flex; flex-wrap:wrap; gap:0.6rem;">

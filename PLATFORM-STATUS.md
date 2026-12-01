@@ -2,6 +2,8 @@
 
 The signed-in home page serves the Security360 overview using the approved dashboard styles and the existing PostgreSQL database. It is rendered by FastAPI behind Nginx; Ubuntu does not need Node.js or a second port. The separate Next.js sample is not installed as a service. No sample or fallback counts appear on the signed-in dashboard.
 
+**Ubuntu UI development candidate (not RC10):** The installed dashboard, Assets, Findings, Remediation, Reports, Scanner fleet, assessment and administration screens now share one Security360 sidebar, active section, account controls and mobile menu. Sign-in and two-factor pages use local branding and no external fonts or scripts. Findings and Reports use labeled rows on narrow screens. No database migration, new environment setting or scanner behavior change is required for this UI update. This targets the installed FastAPI app, not the separate Next.js preview.
+
 The four workspace totals cover all organization-visible assets and work. The assessment filter applies only to the evidence panels, which summarize the latest 100 indexed observations in the selected scope; repeated CVE sightings are not distinct open cases. Ubuntu baseline cases appear as tracked work, not as CVEs. The upgrade indexes eligible historical reports without assigning a customer. The prior report breakdown remains under /dashboard/reports.
 
 1. Sign in, open **Assets**, and select a host or website. Lists, detail, history and downloads use current organization membership. Unassigned records remain internal.
@@ -12,6 +14,8 @@ The four workspace totals cover all organization-visible assets and work. The as
 6. **Dashboard** shows scoped asset, Ubuntu, work, awaiting-retest and overdue counts. Existing host/website severity totals are observation totals, not a deduplicated risk score. Evidence downloads remain limited to their documented scope.
 
 ## Deployment
+
+**Passive website candidate (not RC10):** Fetches headers from a single approved HTTP(S) hostname; redirects to another hostname, a different port, or a downgraded scheme are blocked. Standard HTTP-to-HTTPS upgrade is allowed. Each connection uses a validated DNS answer directly; HTTPS verifies the hostname and reads the certificate from that same connection. No HTTP proxy from environment variables is used. A directly submitted HTTPS URL does not establish that plain HTTP redirects. Failed TLS, non-success responses and exhausted redirects produce an incomplete scan, not a clean report. Reports retain origins instead of URL paths/queries. This changes the precision of stored website identity for new scans; old reports are not rewritten. Private mode permits private LAN ranges but no longer permits loopback or link-local addresses. This is not a crawler or an authenticated application assessment.
 
 Ubuntu baseline v2 adds read-only mode checks for four account files (PDF §2.2). Open **Assets → Ubuntu host → Baseline checks** for a new observation. Measured deviations use the existing work queue, comparable retests and finding-only exports. No database migration or new service is required. See [Ubuntu evidence](UBUNTU-EVIDENCE.md) for policy and limits.
 
