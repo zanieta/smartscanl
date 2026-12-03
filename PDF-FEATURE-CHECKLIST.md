@@ -1,6 +1,23 @@
 # DE-Webnet Security360: PDF acceptance checklist
 
-Reviewed 1 December 2026 against Feature Summary v1.0 (six pages). Scope: installed Ubuntu application, including the local development candidate. This is a delivery checklist, not a security attestation. A local pass does **not** mean a feature is on GitHub main or deployed to a customer.
+Reviewed 3 December 2026 against all six pages of Feature Summary v1.0. Implementation baseline: `46ec0a7` (post-RC11 Ubuntu source). The tagged RC11 installer remains at `61c0928`. The full Ubuntu regression run for the implementation baseline passed 77 tests with one dependency warning. Passing locally or appearing on main does not mean a customer installation has been upgraded.
+
+## Acceptance at a glance
+
+A check marks a supported, tested **slice**, not completion of the whole PDF section. Unchecked entries identify outstanding acceptance work; detailed scope is below.
+
+- [x] **§1 Internal operations:** customer-scoped evidence, manual remediation and comparable Ubuntu retests. Customers can request reassessment and track operator review.
+- [ ] **§1 Commercial operation:** independent customer management and a complete cross-platform discover-to-verify workflow.
+- [x] **§2 Ubuntu build:** passive website checks with comparable header history; selected Ubuntu package, permission, kernel and service observations; manual network discovery.
+- [ ] **§2 Five engines:** broader web/application and Linux coverage, network configuration/firmware assessment, and deferred Windows and AD engines.
+- [ ] **§3 Core platform:** complete combined risk scoring, evidence retention, fleet scheduling, alerts and audit coverage.
+- [x] **§4–5 Supported scope:** passive detection, selected measured Ubuntu retests and manual-only remediation.
+- [ ] **§4–5 Remaining:** cross-engine validation controls and broadly evidence-grounded AI guidance. Controlled exploitation is excluded, not completed.
+- [x] **§6 Reporting slices:** signed-in dashboard, Ubuntu findings exports (PDF/XLSX/CSV/JSON) and tracked Ubuntu remediation progress.
+- [ ] **§6 Full reporting:** executive, compliance, penetration-testing and complete five-platform reports; remaining posture and exposure metrics.
+- [ ] **§7 Deployment/commercial:** managed cloud scanner fleet, full self-service, subscriptions, commercial quotas and white-label reports.
+- [ ] **§8 Roadmap:** phases 0–6 are not all signed off; see phase-by-phase gaps below.
+- **§9–10 Reference only:** recommended architecture and product positioning are not feature acceptance tests.
 
 **Done** = supported for the scope explicitly stated. **Partial** = working subset with a named gap. **Open** = no accepted implementation established. **Deferred** = outside the Ubuntu-only milestone. **Excluded** = not a delivery target for this implementation.
 
