@@ -6,6 +6,8 @@ import ipaddress
 import os
 import socket
 import ssl
+import time
+from scanner.homepage_evidence import LIMIT, inventory
 from urllib.parse import urljoin
 
 import httpx
@@ -55,7 +57,24 @@ def _fetch(u):
                      b"\r\nUser-Agent: Security360/passive\r\nConnection: close\r\n\r\n")
         response = stack.enter_context(HTTPResponse(sock))
         response.begin()
-        return response.status, response.headers, tls
+        evidence={"status":"not assessed"}
+        if (200 <= response.status < 300 and response.headers.get_content_type()=="text/html"
+                and response.headers.get("Content-Encoding","identity").lower()=="identity"):
+            body=bytearray()
+            deadline=time.monotonic()+TIMEOUT
+            complete=False
+            try:
+                while len(body)<=LIMIT and time.monotonic()<deadline:
+                    sock.settimeout(max(.01,deadline-time.monotonic()))
+                    chunk=response.read1(min(8192,LIMIT+1-len(body)))
+                    if not chunk:
+                        complete=not response.length
+                        break
+                    body.extend(chunk)
+            except (OSError,HTTPException):
+                pass
+            evidence=inventory(body[:LIMIT],not complete)
+        return response.status, response.headers, tls, evidence
 
 
 def _scope(start, current, target):
@@ -73,7 +92,7 @@ def run_web_scan(url):
         for _ in range(6):
             # Persist origin only: query strings and paths can both contain secrets.
             chain.append(str(current.copy_with(raw_path=b"/")))
-            status, headers, tls = _fetch(current)
+            status, headers, tls, evidence = _fetch(current)
             if status in REDIRECTS:
                 if not headers.get("Location"):
                     raise OSError("Missing redirect destination")
@@ -83,7 +102,7 @@ def run_web_scan(url):
                 current = target
                 continue
             if not 200 <= status < 300:
-                raise OSError("No successful website response")
+                raise RuntimeError(f"Scan incomplete: website returned HTTP {status}; response was not assessed.")
             safe_headers = {k:"present" for k in ("strict-transport-security","x-frame-options",
                             "x-content-type-options","referrer-policy","permissions-policy") if k in headers}
             for key in ("server","x-powered-by"):
@@ -94,8 +113,9 @@ def run_web_scan(url):
                 ancestors = next((d for d in directives if d[:1]==["frame-ancestors"]), [])
                 safe_headers["content-security-policy"] = " ".join(ancestors) if ancestors in (
                     ["frame-ancestors","'self'"],["frame-ancestors","'none'"]) else "present"
-            return {"input_url":chain[0], "final_url":chain[-1], "scheme":current.scheme, "host":current.host,
-                    "status_code":status, "redirect_chain":chain, "tls":tls,
+            from hashlib import sha256
+            return {"input_url":chain[0], "final_url":chain[-1], "final_key":sha256(str(current).encode()).hexdigest(), "scheme":current.scheme, "host":current.host,
+                    "status_code":status, "redirect_chain":chain, "tls":tls, "homepage_evidence":evidence,
                     "http_redirects_to_https":upgraded if start.scheme=="http" else None,
                     "headers":safe_headers,"cookies":[_parse_cookie(c) for c in headers.get_all("Set-Cookie", [])]}
         raise OSError("Redirect limit reached")

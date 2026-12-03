@@ -9,7 +9,7 @@ Reviewed 1 December 2026 against Feature Summary v1.0 (six pages). Scope: instal
 | PDF item | Status | Acceptance boundary |
 |---|---|---|
 | Internal DE-Webnet operations | Done for Ubuntu workflow | Operator sign-in, scoped asset/evidence review, assignment, manual remediation, retest and export. No claim of a production customer rollout. |
-| Commercial self-service SaaS | Partial | Organization-scoped access exists; customer self-service and commercial controls do not. |
+| Commercial self-service SaaS | Partial | Assigned customers can request reassessment of recorded assets, see review status, and cannot launch scans or approve requests. Permitted operators acknowledge requests. Scan-token usage and report storage commit together. Subscription plans, billing, commercial quotas and production SaaS acceptance remain open. |
 | Discover → detect → validate → analyze → remediate → verify | Partial | Measured Ubuntu controls can go from observation to verified resolution and reopening. This does not cover every asset type, CVE or business-risk decision. |
 
 ## 2. Assessment engines
@@ -17,10 +17,10 @@ Reviewed 1 December 2026 against Feature Summary v1.0 (six pages). Scope: instal
 | PDF requirement | Status | Available; gap |
 |---|---|---|
 | 2.1 Website: TLS, certificates, headers, fingerprinting and outdated components | Partial | Passive checks, cookie flags, server/component observations and CVE matching; not comprehensive coverage. |
-| 2.1 Crawling, forms, parameters, APIs, exposed files and sensitive content | Open for full requirement | Basic website assessment is not evidence of complete discovery or exposure classification. |
+| 2.1 Crawling, forms, parameters, APIs, exposed files and sensitive content | Partial locally | Bounded HTML inspection counts forms, declared methods, hidden inputs and recognized CAPTCHA markers without collecting values or submitting forms. Multi-page coverage, API inventory and exposure classification remain open. |
 | 2.1 OWASP classes, access control, authentication/session/upload assessment, REST/GraphQL and suspicious files | Open for full requirement | Header or cookie findings do not demonstrate application-logic coverage, webshell detection, or confirmed exploitability. |
 | 2.2 Linux: OS, kernel, package inventory, security updates, vulnerable packages and unsupported releases | Partial | Ubuntu identity/kernel, five selected package versions, security-index update evidence. Missing full inventory, release support and distribution-aware CVE determination. |
-| 2.2 SSH, firewall, users/groups, sudo, services | Open for full requirement | Port observations do not establish effective local policy. |
+| 2.2 SSH, firewall, users/groups, sudo, services | Partial locally | Read-only Ubuntu unit status for SSH, journald, rsyslog and auditd, including missing units and unavailable measurements. This does not measure SSH policy, firewall rules, accounts or sudo. |
 | 2.2 Sensitive file permissions, SUID/SGID, security configuration | Partial | Four fixed account-file mode checks; not a system-wide permissions or privileged-file review. |
 | 2.2 AppArmor/SELinux, kernel settings, logging/auditing | Partial | AppArmor kernel flag and two link-protection settings; not profile enforcement, SELinux, logging or audit-policy coverage. |
 | 2.2 Suspicious processes, scheduled tasks and critical-file changes | Open | No accepted historical change-detection workflow. |
@@ -42,7 +42,7 @@ Reviewed 1 December 2026 against Feature Summary v1.0 (six pages). Scope: instal
 | AI assistant | Partial | Optional local topic selection from reviewed guidance; offline fallback. Not a general evidence-grounded remediation author and real model inference not acceptance-tested. |
 | Evidence management | Partial | Stored observations, scoped access and exports. No accepted general-purpose log/screenshot attachment store and retention lifecycle. |
 | Scanner management | Partial | Ubuntu heartbeat enrollment, credential revocation and last contact. Not hybrid dispatch or multi-platform agent management. |
-| Continuous monitoring | Partial | CVE sync timer, in-app overdue heartbeat and remediation indicators. No complete scheduled assessments, change alerts, new-CVE notification or outbound alert delivery. Network discovery remains manual by design. |
+| Continuous monitoring | Partial | CVE sync timer, overdue indicators and manual website measurement history. New website reports compare security-header flags against the previous comparable success for the same client; transport failures are not evidence of a fix. Legacy reports lack comparison inputs. Website scheduling, outbound alerts and new-CVE notifications remain open. Network discovery remains manual. |
 | Reporting | Partial | See section 6. |
 | Audit management | Partial | Selected case, membership and scanner events; not a complete approval/configuration audit trail. |
 
@@ -84,7 +84,7 @@ Reviewed 1 December 2026 against Feature Summary v1.0 (six pages). Scope: instal
 | Cloud scanner | Open as a managed service | Website assessment capability alone is not a deployed cloud scanner fleet. |
 | On-premises scanner | Partial | Ubuntu installation and local scanner; not the entire endpoint/network/AD scope. |
 | Linux and Windows agents | Partial / deferred | Ubuntu local collector and opt-in heartbeat; Windows deferred. |
-| Customer portal | Partial | Authenticated tenant-scoped viewing, not self-service management of scans and assets. |
+| Customer portal | Partial | Scoped viewing and reassessment requests for existing assets. Review is not scan dispatch, completion or remediation verification. No customer onboarding, billing or self-enrollment of assets. |
 | Commercial management | Open | Plans, subscription billing, quotas and white-label reports. |
 
 ## 8–10. Roadmap, stack and positioning
@@ -101,4 +101,4 @@ Reviewed 1 December 2026 against Feature Summary v1.0 (six pages). Scope: instal
 
 Section 9 is a **recommended stack**, not eleven separate acceptance tests. The installed Ubuntu console uses FastAPI, PostgreSQL, Nginx and server-rendered pages. The Next.js/React/TypeScript preview is separate. Do not mark PostgreSQL row-level security, Celery/Redis, S3 evidence storage, SNMPv3/vendor adapters, a Windows .NET agent, or Prometheus/Grafana complete without deployment evidence. Section 10 is positioning, not an additional feature.
 
-**Recommended next Ubuntu milestone:** extend section 2.2 with read-only service and logging inventory, explicitly distinguishing active, inactive, unavailable and unsupported; verify with a standard Ubuntu host and an environment without systemd. Keep missing evidence out of the vulnerability count.
+**Next Ubuntu acceptance item:** measure logging configuration separately from service state (for example, whether journal storage policy is explicitly configured). Do not claim retention or successful forwarding from unit status alone.

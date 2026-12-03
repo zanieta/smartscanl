@@ -18,6 +18,7 @@ from dotenv import load_dotenv
 from scanner.nmap_scanner import run_scan
 from scanner.parser import parse_scan_result, detected_product_version
 from scanner.web_scanner import run_web_scan
+from scanner.web_checks import missing_header_names
 from scanner.web_checks import parse_web_result, run_passive_checks, banner_to_targets, banner_version
 from agent.llm_agent import analyze_vulnerabilities, analyze_web_vulnerabilities
 from reports.formatter import format_report_data, format_web_report_data
@@ -28,6 +29,9 @@ from db.queries import find_cves, os_to_target
 from db.models import SyncLog, User, DiscoveryRun, DeviceAudit, NetworkScanRun, ClientMembership, MembershipEvent
 from db import store
 from db import inventory
+from db import website_history
+from db.models import WebsiteMeasurement
+from db.models import ReassessmentRequest
 from db.models import Asset, AssetObservation, CVEContext
 from sync.intelligence import contextualize, CVE_ID
 from sync.nvd_sync import sync_cves
@@ -822,12 +826,21 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
     _check_csrf(http_request)
     # Sync def on purpose — same reason as /scan: blocking scan work runs in the
     # threadpool so it doesn't stall the event loop / worker heartbeat.
-    _validate_token(request.token, user)
-
+    client_id, _ = _validate_token(request.token, user)
+    measured_at = _now()
     try:
         raw = run_web_scan(request.url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        import re
+        code = re.search(r"returned HTTP (\d{3})", str(e))
+        origin, scope_key = website_history.identity(request.url)
+        with SessionLocal() as db:
+            db.add(WebsiteMeasurement(client_id=client_id, origin=origin, scope_key=scope_key,
+                                      measured_at=measured_at, status_code=int(code[1]) if code else None))
+            db.commit()
+        raise HTTPException(422, "Website not assessed; attempt saved in website history.") from e
     except Exception as e:
         raise HTTPException(status_code=422, detail=f"Target not reachable or scan failed: {e}")
 
@@ -850,6 +863,11 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
 
     scan_id = str(uuid.uuid4())
     final_report = format_web_report_data(scan_id, parsed, web_findings, cves, llm_analysis)
+    origin, scope_key = website_history.identity(request.url)
+    if raw.get("final_key"):
+        final_report["measurement"] = dict(origin=origin, scope_key=scope_key, final_key=raw["final_key"],
+            measured_at=measured_at, status_code=raw["status_code"],
+            missing=missing_header_names(web_findings))
 
     _finalize_scan(final_report, "web", request.token, user)
     return final_report
@@ -1039,7 +1057,54 @@ def asset_detail_page(asset_id: str, request: Request, observation: str = Query(
     with SessionLocal() as db:
         asset = _scoped_asset(db, user, asset_id)
         data = detail(db, user, asset, observation, baseline, offset)
+        data["reassessment"] = (db.query(ReassessmentRequest).filter_by(asset_id=asset.id)
+                                .order_by(ReassessmentRequest.id.desc()).first())
         return _page(request, "asset_detail.html", "assets", user, asset=asset, saved=saved, **data)
+
+
+@app.post("/assets/{asset_id}/reassessment")
+def request_reassessment(asset_id: str, request: Request, csrf_token: str = Form("")):
+    user = require_user(request)
+    _check_csrf(request, csrf_token)
+    if user.role != "customer":
+        raise HTTPException(403, "Customer account required.")
+    with SessionLocal() as db:
+        asset = _scoped_asset(db, user, asset_id)
+        db.query(Asset).filter_by(id=asset.id).with_for_update().one()
+        if not db.query(ReassessmentRequest).filter_by(asset_id=asset.id, reviewed_at=None).first():
+            db.add(ReassessmentRequest(asset_id=asset.id, requester_id=user.id))
+            db.commit()
+    return RedirectResponse(f"/assets/{asset_id}", status_code=303)
+
+
+@app.post("/assets/{asset_id}/reassessment/{request_id}/review")
+def review_reassessment(asset_id: str, request_id: int, request: Request, csrf_token: str = Form("")):
+    user = require_user(request)
+    _require_operator(user)
+    _check_csrf(request, csrf_token)
+    with SessionLocal() as db:
+        asset = _scoped_asset(db, user, asset_id)
+        row = db.query(ReassessmentRequest).filter_by(id=request_id, asset_id=asset.id).with_for_update().first()
+        if row is None:
+            raise HTTPException(404, "Request not found.")
+        if row.reviewed_at is None:
+            row.reviewed_at, row.reviewer_id = _now(), user.id
+            db.commit()
+    return RedirectResponse(f"/assets/{asset_id}", status_code=303)
+
+
+@app.get("/reassessment-requests", response_class=HTMLResponse)
+def reassessment_queue(request: Request, before: int | None = Query(None, gt=0)):
+    user = require_user(request)
+    with SessionLocal() as db:
+        q = (db.query(ReassessmentRequest, Asset).join(Asset, Asset.id==ReassessmentRequest.asset_id)
+             .filter(store.client_scope(Asset.client_id,user),
+                     db.query(AssetObservation).filter(AssetObservation.asset_id==Asset.id).exists()))
+        if before:
+            q=q.filter(ReassessmentRequest.id < before)
+        rows=q.order_by(ReassessmentRequest.id.desc()).limit(51).all()
+        return _page(request,"reassessment_requests.html","assets",user,rows=rows[:50],
+                     next_id=rows[49][0].id if len(rows)>50 else None)
 
 
 @app.get("/api/assets/{asset_id}/history")
@@ -1319,10 +1384,31 @@ async def get_web_report_json(scan_id: str, user: User = Depends(require_user_ap
 async def get_web_report_html(request: Request, scan_id: str):
     user = require_user(request)
     report = _report(user, "web", scan_id)
+    with SessionLocal() as db:
+        row = website_history.visible(db, user).filter_by(scan_id=scan_id).first()
+        delta = website_history.comparison(db, row) if row else None
     return templates.TemplateResponse(
         request=request, name="web_report.html",
-        context={"report": report, "active": "reports", "user": user},
+        context={"report": report, "active": "reports", "user": user, "measurement":row, "delta":delta},
     )
+
+
+@app.get("/web/history", response_class=HTMLResponse)
+def website_history_page(request: Request, before: int | None = Query(None, gt=0),
+                         site: int | None = Query(None, gt=0)):
+    user = require_user(request)
+    with SessionLocal() as db:
+        query = website_history.visible(db, user)
+        if site is not None:
+            selected = query.filter_by(id=site).first()
+            if not selected:
+                raise HTTPException(404, "Website measurement not found.")
+            query = query.filter_by(origin=selected.origin, client_id=selected.client_id)
+        if before:
+            query = query.filter(WebsiteMeasurement.id < before)
+        rows = query.order_by(WebsiteMeasurement.id.desc()).limit(51).all()
+    return _page(request, "website_history.html", "web", user, rows=rows[:50], site=site,
+                 next_id=rows[49].id if len(rows)>50 else None)
 
 
 @app.get("/web-report/{scan_id}/pdf")

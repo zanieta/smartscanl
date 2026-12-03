@@ -45,6 +45,41 @@ def test_workspace_scopes_latest_and_history(workspace):
     assert client.get(path).status_code==404
 
 
+def test_customer_reassessment(workspace, tenant_env):
+    from db.models import ReassessmentRequest
+    client,user,_,path=workspace
+    assert client.post(path+"/reassessment").status_code==303
+    assert client.post(path+"/reassessment").status_code==303
+    with tenant_env[2]() as db:
+        row=db.query(ReassessmentRequest).one()
+        review=path+"/reassessment/"+str(row.id)+"/review"
+    assert "Awaiting operator review" in client.get("/reassessment-requests").text
+    assert client.post(review).status_code==403
+    user.id=3
+    assert "node-a" not in client.get("/reassessment-requests").text
+    assert client.post(path+"/reassessment").status_code==404
+    user.id,user.role=4,"analyst"
+    assert client.post(review).status_code==303
+    assert "Reviewed" in client.get("/reassessment-requests").text
+    user.id,user.role=2,"customer"
+    assert "Request reassessment</button>" in client.get(path).text
+
+
+def test_failed_report_does_not_spend_quota(tenant_env,monkeypatch):
+    from db import store
+    from db.models import ScanToken, TokenUsage
+    _,user,local,main=tenant_env
+    user.id,user.role=4,"analyst"
+    def fail(*args):
+        raise RuntimeError("storage unavailable")
+    monkeypatch.setattr(store,"persist_scan",fail)
+    with pytest.raises(RuntimeError,match="storage unavailable"):
+        main._finalize_scan({"scan_id":"no-save","host":"example.test"},"web","fixture-1",user)
+    with local() as db:
+        assert db.query(ScanToken).filter_by(token="fixture-1").one().uses==0
+        assert db.query(TokenUsage).filter_by(scan_id="no-save").count()==0
+
+
 def test_progress_scope_and_advisory(workspace,monkeypatch):
     from agent import guide_focus
     client,user,_,asset=workspace
@@ -194,10 +229,15 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
     from playwright.sync_api import sync_playwright
     _,user,main,asset=workspace
     nonce=secrets.token_hex(32)
+    from db.models import WebsiteMeasurement
+    with tenant_env[2]() as db:
+        db.add(WebsiteMeasurement(client_id=1, origin="https://website.example/",
+                                  scope_key="0"*64, status_code=406, measured_at="2026-12-01T12:00:00Z"))
+        db.commit()
     async def fixture_app(scope,receive,send):
         if (scope["type"]!="http" or scope["method"] not in ("GET","POST") or
                 (scope["path"] not in ("/","/fleet","/login","/2fa/verify","/risks","/reports","/dashboard/reports",
-                                       "/pc","/web","/clients","/tokens","/admin/users","/admin/network",
+                                       "/pc","/web","/web/history","/reassessment-requests","/clients","/tokens","/admin/users","/admin/network",
                                        "/api/scans","/api/web-scans","/api/scans-by-client") and
                  not scope["path"].startswith(("/assets","/report/","/web-report/","/static/","/static-dashboard/","/remediation","/api/ubuntu-evidence/"))) or
                 dict(scope["headers"]).get(b"x-qa")!=nonce.encode()):
@@ -236,11 +276,28 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                 user.id,user.role=1,"admin"
                 for width in (375,768,1280,1440):
                     page.set_viewport_size({"width":width,"height":900})
-                    for path,label in (("/pc","PC Scan"),("/web","Web Scan"),("/clients","Clients"),
+                    for path,label in (("/pc","PC Scan"),("/web","Web Scan"),("/web/history","Web Scan"),("/reassessment-requests","Assets"),("/clients","Clients"),
                                        ("/tokens","Tokens"),("/admin/users","Accounts"),("/admin/network","Network discovery")):
                         page.goto(base+path,wait_until="networkidle")
                         assert page.locator("nav [aria-current=page]").text_content()==label
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(width,path)
+                        if path=="/web/history":
+                            page.get_by_role("link",name="History for this website").click()
+                            assert page.get_by_text("Not assessed",exact=True).is_visible()
+                            page.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"website-history-{width}.png"))
+                user.id,user.role=2,"customer"
+                page.goto(base+asset)
+                with page.expect_response(lambda r:r.request.method=="POST" and r.url.endswith("/reassessment")) as saved:
+                    page.get_by_role("button",name="Request reassessment").click()
+                assert saved.value.status==303, saved.value.text() if saved.value.status!=303 else ""
+                page.get_by_text("Awaiting operator review · Requested",exact=False).wait_for()
+                page.get_by_role("link",name="View request history").click()
+                page.get_by_text("Awaiting operator review",exact=True).wait_for()
+                page.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/"reassessment-request.png"))
+                user.id,user.role=4,"analyst"
+                page.get_by_role("link",name="node-a").click()
+                page.get_by_role("button",name="Mark request reviewed").click()
+                page.get_by_text("Reviewed · Requested",exact=False).wait_for()
                 user.id,user.role=2,"customer"
                 for width in [375,768,1280,1440]:
                     page.set_viewport_size({"width":width,"height":900})

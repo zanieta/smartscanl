@@ -13,6 +13,14 @@
 <label>Tags (comma-separated)<input name="tags" maxlength="1000" value="{{ asset.tags|join(', ') }}"></label>
 <label>Exposure<select name="exposure">{% for v in ['unknown','internal','external'] %}<option value="{{ v }}" {% if asset.exposure==v %}selected{% endif %}>{{ v|capitalize }}</option>{% endfor %}</select></label>
 <button>Save details</button></form></details>{% endif %}</section>
+<section><h2>Reassessment request</h2>
+{% if reassessment %}<p>{{ 'Reviewed' if reassessment.reviewed_at else 'Awaiting operator review' }} · Requested {{ reassessment.requested_at }}.</p>{% endif %}
+{% if user.role=='customer' and (not reassessment or reassessment.reviewed_at) %}
+<form method="post" action="/assets/{{ asset.id }}/reassessment"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button>Request reassessment</button></form>
+{% elif reassessment and not reassessment.reviewed_at and user.role in ('admin','analyst') %}
+<form method="post" action="/assets/{{ asset.id }}/reassessment/{{ reassessment.id }}/review"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button>Mark request reviewed</button></form>{% endif %}
+<p>Requests do not start scans. Review acknowledges receipt; it does not verify a fix.</p>
+<a href="/reassessment-requests">View request history</a></section>
 {% if asset.kind=='ubuntu' %}
 <section><h2>Ubuntu security updates</h2><p><strong>{{ patches.label }}</strong> · Standard Ubuntu security repositories only.</p>
 <div class="props"><div><small>Ubuntu version</small>{{ os_info.version or 'Not recorded' }}</div><div><small>Running kernel</small>{{ os_info.running_kernel or 'Not recorded' }}</div><div><small>Index published</small>{{ patches.published or 'Unknown' }}</div></div>
@@ -20,6 +28,11 @@
 {% if patches.packages %}<h3>Packages with a newer security version</h3>
 {% for p in patches.packages %}<div class="entry"><strong>{{ p.package }}</strong><div><small>Installed</small>{{ p.installed }}</div><div><small>Security version</small>{{ p.security_version }}</div></div>{% endfor %}{% endif %}
 {% if patches.truncated %}<p>Showing the first 200 packages. The count includes all observed packages.</p>{% endif %}</section>
+<section><h2>Services and logging</h2>
+{% if service_snapshot %}<p>Collection: {{ service_snapshot.status }}.</p>
+{% for name,state in service_snapshot.units.items() %}<div class="entry"><strong>{{ name }}</strong><span>{{ state }}</span></div>{% endfor %}
+{% else %}<p>Not recorded by this observation.</p>{% endif %}
+<p>Unit state only. An active logging service does not prove logs are retained or forwarded. These observations are not counted as vulnerabilities.</p></section>
 <section><h2>Baseline checks</h2>
 {% for c in controls or [] %}<div class="entry"><strong>{{ c.id }}</strong><span>{{ {'open':'Deviation','pass':'Passed','not_assessed':'Not assessed'}[c.state] }}</span><span>Observed {{ c.observed if c.observed is not none else '—' }} · Expected {{ c.expected }}</span></div>{% endfor %}
 {% if notice %}<p class="note" role="status">{{ notice }}</p>{% endif %}

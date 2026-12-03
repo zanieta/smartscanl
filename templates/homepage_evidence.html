@@ -1,0 +1,13 @@
+{% set e = report.homepage_evidence %}
+{% if e %}<section class="card card-pad" aria-label="Homepage evidence">
+<h2 class="section">Homepage evidence</h2>
+{% if e.status in ('inspected','partial') %}
+<p>{{ 'Partial HTML sample' if e.status=='partial' else 'Homepage HTML inspected' }}. These observations are not counted as vulnerabilities.</p>
+<h3>Frontend libraries</h3>
+{% for a in e.assets %}<p><strong>{{ a.name }}</strong> · {{ a.version or 'Version not exposed' }} · <code>{{ a.file }}</code></p>{% else %}<p>No recognized jQuery or Bootstrap reference in the inspected markup.</p>{% endfor %}
+<h3>Forms and visible controls</h3><p>Forms: {{ e.forms }} · Hidden inputs: {{ e.hidden }} · CAPTCHA widget marker: {{ 'observed' if e.captcha else 'not observed in sample' }}.</p>
+{% if e.methods %}<p>Form methods in markup: GET {{ e.methods['get'] }} · POST {{ e.methods['post'] }} · Other {{ e.methods['other'] }}. No forms submitted.</p>{% endif %}
+<p>A hidden input is not proof of a honeypot. Versions are inferred from references, not verified from file contents.</p>
+{% else %}<p>HTML markup was not assessed.</p>{% endif %}
+<p>Not tested: server-side rate limits, hosting or mail infrastructure, PHP endpoints, and exploitability.</p>
+</section>{% endif %}

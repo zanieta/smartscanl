@@ -94,7 +94,7 @@ def revoke_token(db: Session, token_id: int) -> None:
 
 def consume_token(db: Session, token: ScanToken, operator_id: int,
                   target: str, scan_id: str, scan_type: str) -> None:
-    """Spend one use of a token and record who spent it on what."""
+    """Stage usage; persist_scan commits the usage and finished report together."""
     token.uses = (token.uses or 0) + 1
     db.add(TokenUsage(
         token_id=token.id,
@@ -103,7 +103,7 @@ def consume_token(db: Session, token: ScanToken, operator_id: int,
         scan_id=scan_id,
         scan_type=scan_type,
     ))
-    db.commit()
+    db.flush()
 
 def token_usage(db: Session, token_id: int) -> list:
     return (db.query(TokenUsage)
@@ -134,6 +134,9 @@ def persist_scan(db: Session, report: dict, scan_type: str,
     )
     db.add(row)
     db.flush()
+    if scan_type == "web" and "measurement" in report:
+        from .models import WebsiteMeasurement
+        db.add(WebsiteMeasurement(scan_id=row.scan_id, client_id=client_id, **report["measurement"]))
     from .inventory import project
     project(db, row, report)
     db.commit()

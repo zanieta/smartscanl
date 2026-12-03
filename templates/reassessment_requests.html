@@ -1,0 +1,6 @@
+{% extends "asset_layout.html" %}
+{% block title %}Reassessment requests{% endblock %}
+{% block workspace %}<h1>Reassessment requests</h1><p><a href="/assets">Back to assets</a></p>
+<section><h2>Request history</h2>{% for r,a in rows %}<div class="entry"><a href="/assets/{{ a.id }}">{{ a.identity }}</a><span>{{ r.requested_at }}</span><span>{{ 'Reviewed' if r.reviewed_at else 'Awaiting operator review' }}</span></div>
+{% else %}<p>No requests in your organization scope.</p>{% endfor %}
+{% if next_id %}<a href="?before={{ next_id }}">Older requests</a>{% endif %}</section>{% endblock %}

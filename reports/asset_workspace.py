@@ -63,6 +63,8 @@ def detail(db, user, asset, selected, baseline, offset):
                 view["context"][entry.cve_id].append(contextualize(entry))
         return view
     os_info = data.get("os")
+    snapshot = data.get("service_snapshot")
+    view["service_snapshot"] = snapshot if isinstance(snapshot,dict) else None
     view["os_info"] = os_info if isinstance(os_info,dict) else {}
     try:
         current = review({**data,"scan_id":row.scan_id},row.client_id)

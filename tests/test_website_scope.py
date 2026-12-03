@@ -20,7 +20,10 @@ def website(monkeypatch):
             if self.path in ("/go","/blocked"):
                 self.send_header("Location","/private-token?key=query-secret" if self.path=="/go" else "http://outside.invalid/")
             self.send_header("Set-Cookie","sid=cookie-secret; HttpOnly")
+            self.send_header("Content-Type","text/html")
             self.end_headers()
+            if self.path.startswith("/private-token"):
+                self.wfile.write(b'<script src="/jquery-3.3.1.min.js?key=asset-secret"></script><form><input type="hidden" value="form-secret"></form>')
 
         def log_message(self,*args):
             pass
@@ -44,7 +47,9 @@ def test_success(website):
     raw=web.run_web_scan(url+"/go")
     assert hits==["/go","/private-token?key=query-secret"]
     assert raw["status_code"]==200 and parse_web_result(raw)["cookies"][0]["httponly"]
-    assert all(secret not in repr(raw) for secret in ("private-token","query-secret","cookie-secret"))
+    evidence=parse_web_result(raw)["homepage_evidence"]
+    assert evidence["assets"][0]["version"]=="3.3.1" and evidence["forms"]==evidence["hidden"]==1
+    assert all(secret not in repr(raw) for secret in ("private-token","query-secret","cookie-secret","asset-secret","form-secret"))
 
 
 def test_blocked(website):
@@ -55,7 +60,7 @@ def test_blocked(website):
 
 
 def test_incomplete(website):
-    with pytest.raises(RuntimeError,match="Scan incomplete"):
+    with pytest.raises(RuntimeError,match="Scan incomplete: website returned HTTP 503"):
         web.run_web_scan(website[0]+"/unavailable")
 
 

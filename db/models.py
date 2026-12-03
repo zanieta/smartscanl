@@ -222,6 +222,19 @@ class Scan(Base):
     client = relationship("Client", back_populates="scans")
 
 
+class WebsiteMeasurement(Base):
+    __tablename__ = "website_measurements"
+    id = Column(Integer, primary_key=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), index=True)
+    scan_id = Column(String, ForeignKey("scans.scan_id", ondelete="CASCADE"), unique=True)
+    origin = Column(String, nullable=False)
+    scope_key = Column(String(64), nullable=False, index=True)
+    final_key = Column(String(64))
+    measured_at = Column(String, nullable=False, index=True)
+    status_code = Column(Integer)
+    missing = Column(JSON)  # null for incomplete attempts
+
+
 class Asset(Base):
     __tablename__ = "assets"
     id = Column(String(64), primary_key=True)
@@ -231,6 +244,16 @@ class Asset(Base):
     owner = Column(String, nullable=True)
     tags = Column(JSON, nullable=False, default=list)
     exposure = Column(String, nullable=False, default="unknown")
+
+
+class ReassessmentRequest(Base):
+    __tablename__ = "reassessment_requests"
+    id = Column(Integer, primary_key=True)
+    asset_id = Column(String(64), ForeignKey("assets.id", ondelete="CASCADE"), nullable=False, index=True)
+    requester_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    requested_at = Column(String, nullable=False, default=_now)
+    reviewer_id = Column(Integer, ForeignKey("users.id"))
+    reviewed_at = Column(String)
 
 
 class AssetObservation(Base):

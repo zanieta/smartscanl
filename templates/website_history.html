@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Website measurement history{% endblock %}
+{% block body %}
+<h1 class="page-title">Website measurement history</h1>
+<p>New measurements appear here. Unsuccessful attempts do not close findings. Earlier reports remain under Web Scan.</p>
+<p><a href="/web">Back to Web Scan</a></p>
+{% if site %}<p><a href="/web/history">Show all websites</a></p>{% endif %}
+{% for row in rows %}
+<article class="card card-pad" style="overflow-wrap:anywhere">
+<h2 class="section">{{ row.origin }}</h2>
+{% if not site %}<a href="?site={{ row.id }}">History for this website</a>{% endif %}
+<p>{{ row.measured_at }} (UTC) · Client {{ row.client_id if row.client_id is not none else 'unassigned' }}
+· {{ 'HTTP ' ~ row.status_code if row.status_code else 'No usable response' }}</p>
+{% if row.scan_id %}<a class="btn btn-ghost" href="/web-report/{{ row.scan_id }}/html">View comparison</a>
+{% else %}<strong>Not assessed</strong> · Last successful baseline retained.{% endif %}
+</article>
+{% else %}<p>No website measurements yet.</p>{% endfor %}
+{% if next_id %}<p><a href="?before={{ next_id }}{% if site %}&amp;site={{ site }}{% endif %}">Older measurements</a></p>{% endif %}
+{% endblock %}

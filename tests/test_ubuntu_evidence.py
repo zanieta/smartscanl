@@ -7,6 +7,7 @@ from scanner import ubuntu_evidence as evidence
 
 
 def test_partial_evidence(monkeypatch):
+    monkeypatch.setattr(evidence, "service_snapshot", lambda: {"status":"unsupported","units":{}})
     monkeypatch.setattr(evidence, "local_updates", lambda: {"status":"not_assessed","count":None})
     monkeypatch.setattr(evidence.platform, "system", lambda: "Linux")
     monkeypatch.setattr(evidence.platform, "freedesktop_os_release", lambda: {"ID": "ubuntu"})
@@ -18,6 +19,7 @@ def test_partial_evidence(monkeypatch):
         return SimpleNamespace(returncode=1, stdout=b"nginx\tinstalled\t1.2-3\nlibc6\tconfig-files\t9\n")
     monkeypatch.setattr(evidence.subprocess, "run", query)
     report = evidence.collect()
+    assert report["service_snapshot"]["status"]=="unsupported"
     assert [v["status"] for v in report["controls"][:2]] == ["deviation", "not_assessed"]
     assert report["profile"] == evidence.APPARMOR_PROFILE and len(report["controls"]) == 7
     assert "a"*32 not in str(report) and "unexpected-private-text" not in str(report)

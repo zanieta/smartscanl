@@ -164,6 +164,7 @@ def format_web_report_data(scan_id: str, parsed: Dict[str, Any], web_findings: L
         "tls_issuer": tls.get("issuer", "Unknown"),
         "tls_expiry": tls.get("not_after", "Unknown"),
         "checks_flagged": len(web_findings),
+        "homepage_evidence": parsed.get("homepage_evidence"),
         "cves_found": len(cves_found),
         "critical_count": critical_count,
         "high_count": high_count,

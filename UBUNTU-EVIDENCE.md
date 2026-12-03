@@ -12,6 +12,8 @@ Use `GET /api/ubuntu-evidence/{scan_id}/review` for normalized control observati
 
 ### Manual remediation and retest
 
+New observations include a service snapshot for SSH, journald, rsyslog and auditd. The collector only reads unit state: it does not read journal entries, inspect process command lines, start services, or change configuration. Older observations display “Not recorded.” A system without systemd is unsupported for this measurement, not insecure. Package installation and unit-file availability are different: “not installed” here refers to the named systemd unit. These records are informational and do not enter finding counts.
+
 The raw evidence also records the Ubuntu version, codename, running kernel and architecture. Its
 `security_updates` section compares installed packages with newer versions in trusted standard
 Ubuntu security indexes already on disk, using Debian version ordering. It does not contact a

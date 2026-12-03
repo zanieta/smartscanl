@@ -91,6 +91,18 @@
     <div class="findings-empty">No findings. No passive issues or matched CVEs for this site.</div>
     {% endfor %}
 </div>
+{% include 'homepage_evidence.html' %}
+<section class="card card-pad" aria-label="Website changes">
+<h2 class="section">Changes since previous scan</h2>
+{% if delta %}
+<p>Compared with <a href="/web-report/{{ delta.prior.scan_id }}/html">{{ delta.prior.measured_at }} (UTC)</a>.</p>
+{% for label, items in [('New missing headers',delta.new),('Still missing',delta.unchanged),('No longer flagged',delta.cleared)] %}
+<h3>{{ label }} ({{ items|length }})</h3>{% if items %}<ul>{% for item in items %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+{% endfor %}
+{% elif measurement %}<p>Baseline: no earlier comparable successful measurement.</p>
+{% else %}<p>This report predates comparable measurements.</p>{% endif %}
+<p>Comparison covers header checks on the same requested and final URL and HTTP status within one client. A cleared header finding does not verify that the policy is effective.</p>
+<a href="/web/history{% if measurement %}?site={{ measurement.id }}{% endif %}">Website measurement history</a></section>
 {% include 'review_candidates.html' %}
 {% endblock %}
 

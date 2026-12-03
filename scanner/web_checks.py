@@ -81,6 +81,7 @@ def parse_web_result(raw: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "url": raw.get("input_url", "Unknown"),
         "final_url": raw.get("final_url", raw.get("input_url", "Unknown")),
+        "homepage_evidence": raw.get("homepage_evidence"),
         "host": raw.get("host", "Unknown"),
         "status_code": raw.get("status_code"),
         "https": raw.get("scheme") == "https",
@@ -188,6 +189,11 @@ def run_passive_checks(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
             })
 
     return findings
+
+
+def missing_header_names(findings):
+    flagged = {f["id"] for f in findings}
+    return sorted(name for name, (identifier, *_) in _SECURITY_HEADERS.items() if identifier in flagged)
 
 
 def banner_to_targets(parsed: Dict[str, Any]) -> List[Tuple[str, str]]:
