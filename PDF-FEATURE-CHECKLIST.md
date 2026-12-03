@@ -119,3 +119,46 @@ A check marks a supported, tested **slice**, not completion of the whole PDF sec
 Section 9 is a **recommended stack**, not eleven separate acceptance tests. The installed Ubuntu console uses FastAPI, PostgreSQL, Nginx and server-rendered pages. The Next.js/React/TypeScript preview is separate. Do not mark PostgreSQL row-level security, Celery/Redis, S3 evidence storage, SNMPv3/vendor adapters, a Windows .NET agent, or Prometheus/Grafana complete without deployment evidence. Section 10 is positioning, not an additional feature.
 
 **Next Ubuntu acceptance item:** measure logging configuration separately from service state (for example, whether journal storage policy is explicitly configured). Do not claim retention or successful forwarding from unit status alone.
+
+## Update an existing Ubuntu application
+
+Use this procedure on the Ubuntu server where the app is installed in `/opt/vulnsense`. It updates the application, not the CVE database. Do not rerun the fresh installer, delete the install directory or replace its `.env`.
+
+**1. Choose the version.** For production, use a reviewed Linux release archive, verify its SHA-256 against the trusted release checksum, and extract it outside `/opt/vulnsense`. The RC11 archive does not contain the newer website history and reassessment screens. To rehearse those screens on a test installation using the exact pushed source for this checklist, run the following in a directory you own. Start with a new destination folder; stop if any command fails:
+
+```bash
+git clone https://github.com/zanieta/smartscanl.git smartscanl-review
+cd smartscanl-review
+git checkout --detach 63410ab03486d258e856f9b6480a21c4493d86d0
+git rev-parse HEAD
+```
+
+For the rehearsal, confirm the printed commit matches the full hash above. The source still reports RC11 in `VERSION`; the version label alone cannot distinguish these builds.
+
+**2. Prepare.** Schedule downtime. Finish scans and database writes first. The app must be active; the CVE sync service must not be running. Check there is space under `/var/backups` for the app, settings, virtual environment and a PostgreSQL dump. Run:
+
+```bash
+systemctl is-active vulnsense.service
+systemctl is-active vulnsense-sync.service
+df -h /var/backups /opt/vulnsense
+```
+
+**3. Apply.** From the extracted release folder (or the pinned test checkout), run its updater. Save the backup path it prints:
+
+```bash
+sudo bash install/update.sh "$PWD"
+```
+
+**4. Verify.** Check that the service is active and the local login responds with HTTP 200. Then sign in through your normal HTTPS address and open a saved report. For the post-RC11 rehearsal, also open Web Scan → Website measurement history and Assets → Reassessment requests. An empty history on first use is normal.
+
+```bash
+systemctl is-active vulnsense.service
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8000/login
+systemctl list-timers --all vulnsense-sync.timer
+```
+
+**If it fails:** keep the printed backup path private. If code was already changed, the updater leaves the app and CVE timer stopped. Inspect the logs with the command below and follow the recovery instructions in INSTALL.md before restarting. The updater does not refresh CVEs; it restores the weekly sync timer only if it was active beforehand.
+
+```bash
+sudo journalctl -u vulnsense.service -n 60 --no-pager
+```
