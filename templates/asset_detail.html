@@ -29,6 +29,11 @@
 {% for p in patches.packages %}<div class="entry"><strong>{{ p.package }}</strong><div><small>Installed</small>{{ p.installed }}</div><div><small>Security version</small>{{ p.security_version }}</div></div>{% endfor %}{% endif %}
 {% if patches.truncated %}<p>Showing the first 200 packages. The count includes all observed packages.</p>{% endif %}</section>
 <section><h2>Services and logging</h2>
+<h3>Journal storage policy</h3><p>{{ journal_storage.policy or 'Not recorded' }}{% if journal_storage.source %} · {{ journal_storage.source }}{% endif %}</p>
+<p>Default journal namespace, on-disk configuration only. This does not verify that logs survived a reboot or were forwarded.</p>
+<h3>SSH server defaults</h3><p>{{ ssh_policy.status or 'Not recorded' }} · On-disk global settings, not per-user Match rules or proof of a successful login.</p>
+{% for key,value in (ssh_policy.settings or {}).items() %}<div class="entry"><strong>{{ key }}</strong><span>{{ value }}</span></div>{% endfor %}
+<h3>Service units</h3>
 {% if service_snapshot %}<p>Collection: {{ service_snapshot.status }}.</p>
 {% for name,state in service_snapshot.units.items() %}<div class="entry"><strong>{{ name }}</strong><span>{{ state }}</span></div>{% endfor %}
 {% else %}<p>Not recorded by this observation.</p>{% endif %}

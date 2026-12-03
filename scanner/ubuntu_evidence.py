@@ -10,6 +10,7 @@ import subprocess
 from uuid import uuid4
 from scanner.ubuntu_updates import local_updates
 from scanner.ubuntu_services import service_snapshot
+from scanner.ubuntu_policy import journal_storage, ssh_policy
 
 
 PROFILE = "ubuntu-link-protection-v1"
@@ -96,6 +97,7 @@ def collect():
             "os": {"id":"ubuntu","version":os_info.get("VERSION_ID"),"codename":os_info.get("VERSION_CODENAME"),
                    "running_kernel":platform.release(), "architecture":platform.machine()},
             "security_updates":local_updates(), "service_snapshot":service_snapshot(),
+            "journal_storage":journal_storage(), "ssh_policy":ssh_policy(),
             "summary": f"Ubuntu local baseline: {sum(c['status']=='deviation' for c in controls)} deviations; "
                        f"{sum(c['status']=='not_assessed' for c in controls)} controls not assessed.",
             "controls": controls, "packages": [{"name": p, "version": packages.get(p),

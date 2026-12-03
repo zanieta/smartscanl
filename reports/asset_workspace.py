@@ -65,6 +65,8 @@ def detail(db, user, asset, selected, baseline, offset):
     os_info = data.get("os")
     snapshot = data.get("service_snapshot")
     view["service_snapshot"] = snapshot if isinstance(snapshot,dict) else None
+    for key in ("journal_storage","ssh_policy"):
+        view[key] = data[key] if isinstance(data.get(key),dict) else {}
     view["os_info"] = os_info if isinstance(os_info,dict) else {}
     try:
         current = review({**data,"scan_id":row.scan_id},row.client_id)

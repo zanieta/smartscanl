@@ -12,6 +12,8 @@ Use `GET /api/ubuntu-evidence/{scan_id}/review` for normalized control observati
 
 ### Manual remediation and retest
 
+New observations also capture the default journal namespace's on-disk Storage setting using systemd's ordered configuration listing, plus three global SSH settings from sshd test mode. No logs or SSH connections are needed. The collector does not elevate privileges. Read errors, missing commands or ambiguous output can leave a measurement not assessed. Older reports display “Not recorded.” Neither observation creates a finding or verifies runtime behavior; SSH Match rules and daemon command-line overrides are not assessed.
+
 New observations include a service snapshot for SSH, journald, rsyslog and auditd. The collector only reads unit state: it does not read journal entries, inspect process command lines, start services, or change configuration. Older observations display “Not recorded.” A system without systemd is unsupported for this measurement, not insecure. Package installation and unit-file availability are different: “not installed” here refers to the named systemd unit. These records are informational and do not enter finding counts.
 
 The raw evidence also records the Ubuntu version, codename, running kernel and architecture. Its

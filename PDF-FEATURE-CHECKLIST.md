@@ -1,6 +1,6 @@
 # DE-Webnet Security360: PDF acceptance checklist
 
-Reviewed 3 December 2026 against all six pages of Feature Summary v1.0. Implementation baseline: `46ec0a7` (post-RC11 Ubuntu source). The tagged RC11 installer remains at `61c0928`. The full Ubuntu regression run for the implementation baseline passed 77 tests with one dependency warning. Passing locally or appearing on main does not mean a customer installation has been upgraded.
+Reviewed against all six pages of Feature Summary v1.0. The December 3 implementation baseline (`46ec0a7`) passed 77 Ubuntu tests. The December 4 update extends section 2.2 with journal and SSH configuration evidence. The tagged RC11 installer remains at `61c0928`. Passing locally or appearing on main does not mean a customer installation has been upgraded.
 
 ## Acceptance at a glance
 
@@ -37,9 +37,9 @@ A check marks a supported, tested **slice**, not completion of the whole PDF sec
 | 2.1 Crawling, forms, parameters, APIs, exposed files and sensitive content | Partial locally | Bounded HTML inspection counts forms, declared methods, hidden inputs and recognized CAPTCHA markers without collecting values or submitting forms. Multi-page coverage, API inventory and exposure classification remain open. |
 | 2.1 OWASP classes, access control, authentication/session/upload assessment, REST/GraphQL and suspicious files | Open for full requirement | Header or cookie findings do not demonstrate application-logic coverage, webshell detection, or confirmed exploitability. |
 | 2.2 Linux: OS, kernel, package inventory, security updates, vulnerable packages and unsupported releases | Partial | Ubuntu identity/kernel, five selected package versions, security-index update evidence. Missing full inventory, release support and distribution-aware CVE determination. |
-| 2.2 SSH, firewall, users/groups, sudo, services | Partial locally | Read-only Ubuntu unit status for SSH, journald, rsyslog and auditd, including missing units and unavailable measurements. This does not measure SSH policy, firewall rules, accounts or sudo. |
+| 2.2 SSH, firewall, users/groups, sudo, services | Partial | Four unit states plus selected global SSH settings (root login, password and public-key authentication) when sshd can evaluate its configuration. Per-connection rules, firewall, accounts and sudo remain open. |
 | 2.2 Sensitive file permissions, SUID/SGID, security configuration | Partial | Four fixed account-file mode checks; not a system-wide permissions or privileged-file review. |
-| 2.2 AppArmor/SELinux, kernel settings, logging/auditing | Partial | AppArmor kernel flag and two link-protection settings; not profile enforcement, SELinux, logging or audit-policy coverage. |
+| 2.2 AppArmor/SELinux, kernel settings, logging/auditing | Partial | AppArmor kernel flag, two link-protection settings and default-namespace journal storage configuration with explicit source or inferred default. Retention, forwarding, audit policy and profile enforcement are not verified. |
 | 2.2 Suspicious processes, scheduled tasks and critical-file changes | Open | No accepted historical change-detection workflow. |
 | 2.3 Windows | Deferred | Edition/build/software/patch inventory; Defender, firewall, RDP, SMB; account policy/admin groups; PowerShell logging, services/tasks/startup, event logs, BitLocker, Secure Boot and NTLM/Kerberos. |
 | 2.4 Network discovery, ports/services, vendor/model/firmware | Partial | Manual subnet discovery and recorded identity evidence; exact identification is not guaranteed. |
@@ -118,7 +118,7 @@ A check marks a supported, tested **slice**, not completion of the whole PDF sec
 
 Section 9 is a **recommended stack**, not eleven separate acceptance tests. The installed Ubuntu console uses FastAPI, PostgreSQL, Nginx and server-rendered pages. The Next.js/React/TypeScript preview is separate. Do not mark PostgreSQL row-level security, Celery/Redis, S3 evidence storage, SNMPv3/vendor adapters, a Windows .NET agent, or Prometheus/Grafana complete without deployment evidence. Section 10 is positioning, not an additional feature.
 
-**Next Ubuntu acceptance item:** measure logging configuration separately from service state (for example, whether journal storage policy is explicitly configured). Do not claim retention or successful forwarding from unit status alone.
+**Next Ubuntu acceptance item:** read-only firewall policy evidence; distinguish inaccessible configuration from an inactive firewall.
 
 ## Update an existing Ubuntu application
 

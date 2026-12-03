@@ -19,6 +19,8 @@ def workspace(tenant_env):
         for i,org,host,state in [(1,1,"node-a","0"),(2,1,"node-a","1"),(3,2,"node-b","1")]:
             store.persist_scan(db,dict(scan_id=f"obs-{i}",created_at=f"2026-01-0{i}T00:00:00Z",
                 profile=PROFILE,host=host,installation="b"*64,
+                **({"journal_storage":{"policy":"Persistent","source":"/etc/systemd/journald.conf.d/92-storage.conf"},
+                    "ssh_policy":{"status":"Observed","settings":{"passwordauthentication":"no"}}} if i==2 else {}),
                 controls=[dict(id="fs.protected_symlinks",expected="1",observed=state,
                                status="pass" if state=="1" else "deviation")],
                 os={"version":"24.04","running_kernel":"6.8-test"},
@@ -35,6 +37,8 @@ def test_workspace_scopes_latest_and_history(workspace):
     assert "node-a" in listing.text and "node-b" not in listing.text
     assert "1 pending · stale index" in listing.text
     detail=client.get(path)
+    assert "92-storage.conf" in detail.text and "passwordauthentication" in detail.text
+    assert "Journal storage policy</h3><p>Not recorded" in client.get(path+"?observation=obs-1").text
     assert detail.status_code==200 and "fixture-package" in detail.text and "6.8-test" in detail.text
     assert "Edit asset details" not in detail.text and "no-store" in detail.headers["cache-control"]
     assert "Not assessed" in client.get(path+"?observation=obs-1").text
@@ -307,6 +311,9 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                         page.get_by_role("link",name="Assets",exact=True).click()
                     page.get_by_role("link",name="node-a").click()
                     page.get_by_text("fixture-package",exact=True).wait_for()
+                    panel=page.locator("section").filter(has=page.get_by_role("heading",name="Services and logging"))
+                    assert "92-storage.conf" in panel.inner_text() and "passwordauthentication" in panel.inner_text()
+                    panel.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"ubuntu-policy-{width}.png"))
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     page.get_by_role("link",name="Compare as baseline").click()
                     page.get_by_text("Verified resolved",exact=True).wait_for()

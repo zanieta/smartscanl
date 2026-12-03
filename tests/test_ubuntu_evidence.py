@@ -7,6 +7,8 @@ from scanner import ubuntu_evidence as evidence
 
 
 def test_partial_evidence(monkeypatch):
+    monkeypatch.setattr(evidence, "journal_storage", lambda: {"policy":"Not assessed"})
+    monkeypatch.setattr(evidence, "ssh_policy", lambda: {"status":"Not assessed"})
     monkeypatch.setattr(evidence, "service_snapshot", lambda: {"status":"unsupported","units":{}})
     monkeypatch.setattr(evidence, "local_updates", lambda: {"status":"not_assessed","count":None})
     monkeypatch.setattr(evidence.platform, "system", lambda: "Linux")
