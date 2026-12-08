@@ -5,6 +5,11 @@
     .scan-grid > section { min-width: 0; }
     @media (max-width: 900px) { .scan-grid { grid-template-columns: 1fr; } }
     .form-group { margin-bottom: 1.05rem; }
+    #scan-form details { margin: 1rem 0; min-width: 0; }
+    #scan-form summary { cursor: pointer; font-weight: 600; }
+    #scan-form details label { margin-top: .8rem; }
+    #scan-form details code { white-space: normal; overflow-wrap: anywhere; }
+    #scan-form input[type=file] { min-width: 0; max-width: 100%; box-sizing: border-box; }
     label { display: block; margin-bottom: 0.4rem; font-size: 0.8rem; font-weight: 600; }
     input, select {
         width: 100%; padding: 0.7rem 0.8rem; background: #fbfcfe; border: 1px solid var(--border-strong);
@@ -50,6 +55,14 @@
                 <div class="hint" style="color:#c0383c">No active tokens available.{% if user and user.role == 'admin' %} <a href="/tokens" style="color:var(--brand-navy);font-weight:700">Generate one →</a>{% else %} Ask an admin to issue one.{% endif %}</div>
                 {% endif %}
             </div>
+            <details><summary>PHP dependency evidence (optional)</summary>
+            <label for="composer-lock">Deployment composer.lock</label>
+            <input type="file" id="composer-lock" accept=".lock,.json">
+            <p class="hint">Lockfile alone: check Twig, PHPMailer and the full Symfony framework against local CVEs.</p>
+            <label for="composer-audit">Native Composer audit evidence</label>
+            <input type="file" id="composer-audit" accept=".json">
+            <p class="hint">For all production packages, generate evidence in the matching deployment project using <code>python3 /path/to/smartscanl/scripts/composer_evidence.py &gt; audit.json</code>. Select both files. Raw files and private package names stay in your browser.</p>
+            </details>
             <button type="submit" class="btn" id="submit-btn" {% if not tokens %}disabled{% endif %}>Run Passive Scan</button>
             <div id="loader"><span class="spinner"></span> Scanning… please wait.</div>
         </form>
@@ -67,6 +80,7 @@
 
 {% block scripts %}
 <script src="/static/app.js"></script>
+<script src="/static/composer-review.js"></script>
 <script>
 const urlInput = document.getElementById('url');
 const IS_ADMIN = {{ 'true' if user and user.role == 'admin' else 'false' }};
@@ -105,15 +119,17 @@ document.getElementById('scan-form').addEventListener('submit', async (e) => {
     const token = tokenEl ? tokenEl.value : '';
     if (!token) { alert('Select a scan token first.'); return; }
     btn.disabled = true; btn.textContent = 'Scanning…'; loader.style.display = 'flex';
+    let navigating = false;
     try {
+        const composer_evidence = await readComposerEvidence(document.getElementById('composer-lock').files[0], document.getElementById('composer-audit').files[0]);
         const res = await fetch('/scan-web', {
             method: 'POST', headers: { 'Content-Type': 'application/json', ...VulnSense.csrfHeaders() },
-            body: JSON.stringify({ url: urlInput.value, token })
+            body: JSON.stringify({ url: urlInput.value, token, composer_evidence })
         });
-        if (res.ok) { const d = await res.json(); location.href = `/web-report/${d.scan_id}/html`; }
+        if (res.ok) { const d = await res.json(); navigating = true; location.href = `/web-report/${encodeURIComponent(d.scan_id)}/html`; }
         else { const err = await res.json(); alert('Error: ' + (err.detail || 'Scan failed')); }
-    } catch (err) { alert('Network error occurred'); }
-    finally { btn.disabled = false; btn.textContent = 'Run Passive Scan'; loader.style.display = 'none'; loadHistory(); }
+    } catch (err) { alert(err.message || 'Unable to complete scan'); }
+    finally { if (!navigating) { btn.disabled = false; btn.textContent = 'Run Passive Scan'; loader.style.display = 'none'; loadHistory(); } }
 });
 
 loadHistory();

@@ -103,7 +103,11 @@ class ScanRequest(BaseModel):
     version: str | None = None
 
 
+from scanner.composer_review import ComposerEvidence, compare_composer
+
+
 class WebScanRequest(BaseModel):
+    composer_evidence: ComposerEvidence | None = None
     url: str
     token: str = ""
 
@@ -851,6 +855,7 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
     try:
         cves = []
         seen = set()
+        composer_review = compare_composer(db, request.composer_evidence)
         for vendor, product in banner_to_targets(parsed):
             for cve in find_cves(db, vendor, product, version=banner_version(parsed, vendor, product)):
                 if cve["cve_id"] not in seen:
@@ -863,6 +868,8 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
 
     scan_id = str(uuid.uuid4())
     final_report = format_web_report_data(scan_id, parsed, web_findings, cves, llm_analysis)
+    if composer_review is not None:
+        final_report["composer_review"] = composer_review
     origin, scope_key = website_history.identity(request.url)
     if raw.get("final_key"):
         final_report["measurement"] = dict(origin=origin, scope_key=scope_key, final_key=raw["final_key"],

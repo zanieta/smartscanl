@@ -31,10 +31,20 @@ A check marks a supported, tested **slice**, not completion of the whole PDF sec
 
 ## 2. Assessment engines
 
+**Composer update — Ubuntu, 2026.12.08-composer.1**
+
+- [x] Optional production lockfile check against local CVE data for Twig, PHPMailer and the full Symfony framework.
+- [x] Import Composer's own production advisory results (including transitive packages). The browser verifies the matching lockfile hash, strips private package names and reports advisory IDs separately from website findings. See [operator steps](COMPOSER.md).
+- [x] Reject mismatched inputs and known incomplete advisory output; distinguish a missing audit from zero reported advisories.
+- [ ] Detect the deployed PHP runtime, prove installed package versions or infer private dependencies from a public URL.
+- [ ] Continuously refresh native Composer results. Regenerate the audit for every deployment/retest; the scanner's CVE timer is separate.
+
+Release checks: 91 Ubuntu/PostgreSQL tests passed, including Chromium at 375, 768, 1280 and 1440 px; three browser-parser tests passed. Composer 2.11.3 audited the public Grav 1.7.44 release lockfile: 51 production packages, six affected packages, 35 distinct advisory identifiers imported at test time. This is not a finding about a live Grav installation. The passive homepage reader separately received HTTP 200 from ACEMC-Baypointe and getcomposer.org. No server-side inventory was supplied for either website.
+
 | PDF requirement | Status | Available; gap |
 |---|---|---|
 | 2.1 Website: TLS, certificates, headers, fingerprinting and outdated components | Partial | Passive checks, cookie flags, server/component observations and CVE matching; not comprehensive coverage. |
-| 2.1 Crawling, forms, parameters, APIs, exposed files and sensitive content | Partial locally | Bounded HTML inspection counts forms, declared methods, hidden inputs and recognized CAPTCHA markers without collecting values or submitting forms. Multi-page coverage, API inventory and exposure classification remain open. |
+| 2.1 Crawling, forms, parameters, APIs, exposed files and sensitive content | Partial | Bounded HTML inspection counts forms, declared methods, hidden inputs and recognized CAPTCHA markers without collecting values or submitting forms. Multi-page coverage, API inventory and exposure classification remain open in this repository build. |
 | 2.1 OWASP classes, access control, authentication/session/upload assessment, REST/GraphQL and suspicious files | Open for full requirement | Header or cookie findings do not demonstrate application-logic coverage, webshell detection, or confirmed exploitability. |
 | 2.2 Linux: OS, kernel, package inventory, security updates, vulnerable packages and unsupported releases | Partial | Ubuntu identity/kernel, five selected package versions, security-index update evidence. Missing full inventory, release support and distribution-aware CVE determination. |
 | 2.2 SSH, firewall, users/groups, sudo, services | Partial | Four unit states plus selected global SSH settings (root login, password and public-key authentication) when sshd can evaluate its configuration. Per-connection rules, firewall, accounts and sudo remain open. |

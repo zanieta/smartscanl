@@ -285,6 +285,31 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                         page.goto(base+path,wait_until="networkidle")
                         assert page.locator("nav [aria-current=page]").text_content()==label
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(width,path)
+                        if path == "/web":
+                            page.get_by_text("PHP dependency evidence (optional)", exact=True).click()
+                            assert page.get_by_label("Native Composer audit evidence").is_visible()
+                            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                            if width == 375:
+                                # Submit real files using the normal form; isolate the live scan from UI QA.
+                                import hashlib, json
+                                lock = b'{"packages":[{"name":"private/module","version":"1.0.0"}]}'
+                                audit = {"format":"security360-composer-1", "sha256":hashlib.sha256(lock).hexdigest(),
+                                         "audit":{"advisories":{"private/module":[{"packageName":"private/module","cve":"CVE-2099-1234"}]}}}
+                                for selector,name,data in (("#composer-lock","composer.lock",lock),
+                                                           ("#composer-audit","audit.json",json.dumps(audit).encode())):
+                                    page.locator(selector).set_input_files({"name":name,"mimeType":"application/json","buffer":data})
+                                sent = []
+                                def submit(route):
+                                    sent.append(route.request.post_data_json)
+                                    route.fulfill(content_type="application/json",body='{"scan_id":"web-1"}')
+                                page.route("**/scan-web", submit)
+                                page.locator("#url").fill("https://example.org/")
+                                page.locator("#token").select_option(index=1)
+                                page.locator("#submit-btn").click()
+                                page.wait_for_url("**/web-report/web-1/html")
+                                assert sent[0]["composer_evidence"]["native"]["advisory_ids"] == ["CVE-2099-1234"]
+                                assert "private/module" not in str(sent)
+                                page.unroute("**/scan-web", submit)
                         if path=="/web/history":
                             page.get_by_role("link",name="History for this website").click()
                             assert page.get_by_text("Not assessed",exact=True).is_visible()

@@ -92,6 +92,17 @@
     {% endfor %}
 </div>
 {% include 'homepage_evidence.html' %}
+{% if report.composer_review %}{% set c = report.composer_review %}
+<section class="card card-pad" aria-label="PHP dependency review"><h2 class="section">PHP dependency review</h2>
+{% if c.native %}<h3>Composer-native advisory results</h3>
+<p>Production inventory: {{ c.native.production }} · Packages with reported advisories: {{ c.native.affected }}.</p>
+<p>Distinct advisory IDs: {{ c.native.advisory_ids|join(', ') or 'None reported' }}.</p>
+{% if c.native.ignored_present %}<p>The audit also contained ignored advisories. Review the original audit before triage.</p>{% endif %}
+{% else %}<p>No native Composer audit supplied.</p>{% endif %}
+<h3>Local CVE cross-check</h3><p>Packages checked: {{ c.packages|length }} · Skipped: {{ c.skipped }}.</p>
+{% for d in c.packages %}<p>{{ d.name }} {{ d.version }} · {{ d.advisories|join(', ') or 'No local advisory matches' }}</p>{% endfor %}
+<p>Owner-supplied deployment evidence, not verified installed code. No match does not establish safety. Advisory candidates are not counted as website findings.</p>
+</section>{% endif %}
 <section class="card card-pad" aria-label="Website changes">
 <h2 class="section">Changes since previous scan</h2>
 {% if delta %}
