@@ -19,6 +19,9 @@ from scanner.nmap_scanner import run_scan
 from scanner.parser import parse_scan_result, detected_product_version
 from scanner.web_scanner import run_web_scan
 from scanner.web_checks import missing_header_names
+from scanner.web_dependencies import LockedDependency, compare as compare_web_dependencies
+from scanner.composer_review import ComposerEvidence, compare_composer
+from scanner.capture_review import AccessReview, CaptureReview, ContractReview, IntegrityReview
 from scanner.web_checks import parse_web_result, run_passive_checks, banner_to_targets, banner_version
 from agent.llm_agent import analyze_vulnerabilities, analyze_web_vulnerabilities
 from reports.formatter import format_report_data, format_web_report_data
@@ -103,12 +106,15 @@ class ScanRequest(BaseModel):
     version: str | None = None
 
 
-from scanner.composer_review import ComposerEvidence, compare_composer
-
-
 class WebScanRequest(BaseModel):
-    composer_evidence: ComposerEvidence | None = None
     url: str
+    capture_review: CaptureReview | None = None
+    contract_review: ContractReview | None = None
+    integrity_review: IntegrityReview | None = None
+    access_review: AccessReview | None = None
+    locked_dependencies: list[LockedDependency] = Field(default_factory=list,max_length=2)
+    composer_evidence: ComposerEvidence | None = None
+    pages: list[str] = Field(default_factory=list,max_length=3)
     token: str = ""
 
 
@@ -368,6 +374,51 @@ def fleet_page(request: Request, offset: int = Query(0,ge=0)):
     with SessionLocal() as db:
         rows,more,missing=fleet.roster(db,user,offset)
         return _page(request,"fleet.html","fleet",user,rows=rows,more=more,offset=offset,missing=missing,utc=timezone.utc)
+
+
+from scanner import composer_inbox
+from db.models import ComposerDeployment
+
+
+@app.get("/composer-deployments",response_class=HTMLResponse)
+def composer_deployments(request: Request, offset: int = Query(0,ge=0)):
+    user = require_user(request)
+    with SessionLocal() as db:
+        rows = db.query(ComposerDeployment).filter(store.client_scope(ComposerDeployment.client_id,user)).order_by(
+            ComposerDeployment.label,ComposerDeployment.id).offset(offset).limit(31).all()
+        return _page(request,"composer_deployments.html","web",user,rows=rows[:30],more=len(rows)>30,
+                     offset=offset,now=int(datetime.now(timezone.utc).timestamp()),
+                     utcstamp=lambda ts: datetime.fromtimestamp(ts,timezone.utc).strftime("%Y-%m-%d %H:%M"))
+
+
+@app.post("/composer-deployments/enroll")
+def composer_enroll(request: Request, client_id: int=Form(...,ge=1),label: str=Form(...,max_length=80),csrf_token: str=Form("")):
+    user=require_admin_page(request)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db:
+        secret=composer_inbox.enroll(db,client_id,label)
+    response=_page(request,"composer_secret.html","web",user,secret=secret)
+    response.headers["Cache-Control"]="no-store"
+    return response
+
+
+@app.post("/composer-deployments/{key}/revoke")
+def composer_revoke(key: str, request: Request, csrf_token: str=Form("")):
+    require_admin_page(request)
+    _check_csrf(request,csrf_token)
+    with SessionLocal() as db:
+        row=db.query(ComposerDeployment).filter_by(id=key).with_for_update().first()
+        if not row: raise HTTPException(404,"Deployment not found")
+        row.credential_hash=None
+        db.commit()
+    return RedirectResponse("/composer-deployments",303)
+
+
+@app.post("/api/composer-deployments/refresh",status_code=204)
+def composer_upload(request: Request, message: composer_inbox.Upload):
+    with SessionLocal() as db:
+        composer_inbox.accept(db,request.headers.get("authorization",""),message)
+    return Response(status_code=204)
 
 
 @app.post("/fleet/enroll",response_class=HTMLResponse)
@@ -833,7 +884,7 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
     client_id, _ = _validate_token(request.token, user)
     measured_at = _now()
     try:
-        raw = run_web_scan(request.url)
+        raw = run_web_scan(request.url,request.pages) if request.pages else run_web_scan(request.url)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except RuntimeError as e:
@@ -849,13 +900,19 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
         raise HTTPException(status_code=422, detail=f"Target not reachable or scan failed: {e}")
 
     parsed = parse_web_result(raw)
+    parsed["capture_review"] = request.capture_review.model_dump(exclude_unset=True) if request.capture_review else None
+    parsed["contract_review"] = request.contract_review.model_dump(exclude_unset=True) if request.contract_review else None
+    parsed["integrity_review"] = request.integrity_review.model_dump(exclude_none=True) if request.integrity_review else None
+    parsed["access_review"] = request.access_review.model_dump(exclude_none=True) if request.access_review else None
     web_findings = run_passive_checks(parsed)
 
     db = SessionLocal()
     try:
+        parsed["composer_review"] = compare_composer(db, request.composer_evidence)
+        parsed["dependency_review"]=compare_web_dependencies(db,(parsed.get("homepage_evidence") or {}).get("assets",[]),
+                                                            request.locked_dependencies)
         cves = []
         seen = set()
-        composer_review = compare_composer(db, request.composer_evidence)
         for vendor, product in banner_to_targets(parsed):
             for cve in find_cves(db, vendor, product, version=banner_version(parsed, vendor, product)):
                 if cve["cve_id"] not in seen:
@@ -868,8 +925,6 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
 
     scan_id = str(uuid.uuid4())
     final_report = format_web_report_data(scan_id, parsed, web_findings, cves, llm_analysis)
-    if composer_review is not None:
-        final_report["composer_review"] = composer_review
     origin, scope_key = website_history.identity(request.url)
     if raw.get("final_key"):
         final_report["measurement"] = dict(origin=origin, scope_key=scope_key, final_key=raw["final_key"],

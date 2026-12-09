@@ -9,6 +9,7 @@ for the local CVE database (mirrors db/queries.os_to_target).
 """
 import re
 import hashlib
+from scanner.header_policy import quality_findings
 from typing import Dict, Any, List, Tuple
 
 # Security headers we expect a hardened site to send: header -> (id, title, severity, fix)
@@ -57,31 +58,40 @@ _PRODUCT_RE = re.compile(
 )
 
 
-def _parse_cookie(raw: str) -> Dict[str, Any]:
-    """Parse a single Set-Cookie header into name + security flags."""
+def _parse_cookie(raw: str) -> Dict[str, Any] | None:
+    """Inventory named cookies only; do not retain values or unknown attribute text."""
     parts = [p.strip() for p in raw.split(";")]
-    name = parts[0].split("=", 1)[0].strip() if parts else "unknown"
-    lowered = [p.lower() for p in parts[1:]]
-    samesite = None
-    for p in parts[1:]:
-        if p.lower().startswith("samesite="):
-            samesite = p.split("=", 1)[1].strip()
-    return {
-        "name": name,
-        "secure": "secure" in lowered,
-        "httponly": "httponly" in lowered,
-        "samesite": samesite,
-    }
+    name, sep, _ = parts[0].partition("=")
+    name = name.strip()
+    if not sep or not re.fullmatch(r"[!#$%&'*+.^_`|~a-zA-Z0-9-]+", name):
+        return None
+    flags = {"name": name, "secure": False, "httponly": False, "samesite": None}
+    for part in parts[1:]:
+        key, _, value = part.partition("=")
+        key = key.strip().lower()
+        # RFC6265bis sections 5.6 and 5.7: presence sets these flags, even "=false".
+        if key in ("secure", "httponly"):
+            flags[key] = True
+        elif key == "samesite":
+            value = value.strip().lower()
+            flags[key] = value if value in ("none", "lax", "strict") else "invalid"
+    return flags
+
+
+def cookie_inventory(fields):
+    return [cookie for field in fields if (cookie := _parse_cookie(field)) is not None]
 
 
 def parse_web_result(raw: Dict[str, Any]) -> Dict[str, Any]:
     """Normalize the raw scan dict into a clean structure for checks + report."""
     headers = raw.get("headers", {})
-    cookies = raw["cookies"] if "cookies" in raw else [_parse_cookie(c) for c in raw.get("set_cookie", [])]
+    cookies = raw["cookies"] if "cookies" in raw else cookie_inventory(raw.get("set_cookie", []))
     return {
         "url": raw.get("input_url", "Unknown"),
         "final_url": raw.get("final_url", raw.get("input_url", "Unknown")),
         "homepage_evidence": raw.get("homepage_evidence"),
+        "page_coverage":raw.get("page_coverage"),
+        "header_policy_flags":raw.get("header_policy_flags",[]),
         "host": raw.get("host", "Unknown"),
         "status_code": raw.get("status_code"),
         "https": raw.get("scheme") == "https",
@@ -96,7 +106,8 @@ def parse_web_result(raw: Dict[str, Any]) -> Dict[str, Any]:
 
 def run_passive_checks(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Apply the passive rule set. Returns a list of finding dicts."""
-    findings: List[Dict[str, Any]] = []
+    flags = parsed.get("header_policy_flags") or []
+    findings: List[Dict[str, Any]] = quality_findings(flags)
     headers = parsed.get("headers", {})
 
     # 1. Missing security headers
@@ -116,12 +127,27 @@ def run_passive_checks(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "fix": fix, "category": "Security Header",
             })
 
+    if "csp_report_only" in flags:
+        for finding in findings:
+            if finding["id"]=="WEB-CSP":
+                finding.update(title="CSP is report-only; no enforcing response header",
+                               evidence="The response supplied a report-only CSP header but no enforcing CSP header.",
+                               fix="Review policy violations and deploy a tested enforcing Content-Security-Policy header.")
+
     # 2. Cookie flags
     for cookie_index, cookie in enumerate(parsed.get("cookies", [])):
         name = cookie["name"]
         cookie_key = hashlib.sha256(f"{name}:{cookie_index}".encode()).hexdigest()[:16]
         js_readable_csrf = name.lower() in {"xsrf-token", "csrftoken"}
-        if parsed.get("https") and not cookie["secure"]:
+        same_site = (cookie.get("samesite") or "").lower()
+        if same_site == "none" and not cookie["secure"]:
+            findings.append({
+                "id": f"WEB-COOKIE-SECURE:{cookie_key}", "title": f"Cookie '{name}' declares SameSite=None without Secure",
+                "severity": "Low", "category": "Cookie",
+                "evidence": "This response declared a cross-site cookie without the required Secure attribute. This is a configuration issue, not proof of CSRF.",
+                "fix": "If cross-site use is intended, serve the cookie over HTTPS with Secure. Otherwise choose Lax or Strict as appropriate.",
+            })
+        elif parsed.get("https") and not cookie["secure"]:
             findings.append({
                 "id": f"WEB-COOKIE-SECURE:{cookie_key}", "title": f"Cookie '{name}' missing Secure flag",
                 "severity": "Medium",
@@ -137,7 +163,14 @@ def run_passive_checks(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "fix": f"Set HttpOnly on '{name}' unless client-side JavaScript must read it.",
                 "category": "Cookie",
             })
-        if not cookie["samesite"]:
+        if same_site and same_site not in {"lax", "strict", "none"}:
+            findings.append({
+                "id": f"WEB-COOKIE-SAMESITE:{cookie_key}", "title": f"Cookie '{name}' has an invalid SameSite setting",
+                "severity": "Low", "category": "Cookie",
+                "evidence": "The final SameSite attribute was not Strict, Lax or None. Browser defaults can apply.",
+                "fix": "Set an explicit supported SameSite policy appropriate for the cookie.",
+            })
+        elif not same_site:
             findings.append({
                 "id": f"WEB-COOKIE-SAMESITE:{cookie_key}", "title": f"Cookie '{name}' missing SameSite attribute",
                 "severity": "Low",

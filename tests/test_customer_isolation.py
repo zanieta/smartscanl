@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
-def tenant_env(monkeypatch):
+def tenant_env(monkeypatch,request):
     url = os.getenv("TEST_DATABASE_URL")
     if not url:
         pytest.skip("Set TEST_DATABASE_URL to the throwaway vulnsense_test PostgreSQL database")
@@ -58,10 +58,13 @@ def tenant_env(monkeypatch):
                     db.add(ScanToken(token=f"fixture-{c}",client_id=c))
                 db.commit()
             user = SimpleNamespace(id=2,role="customer",username="sample",full_name="Sample")
-            monkeypatch.setattr(auth, "current_user", lambda request: user)
             client = TestClient(main.app,follow_redirects=False)
-            csrf = re.search(r'name="csrf-token" content="([^"]+)"',client.get("/risks").text).group(1)
-            client.headers.update({"X-CSRF-Token":csrf})
+            if "access_clients" in request.fixturenames:
+                monkeypatch.setattr(auth,"SessionLocal",local)
+            else:
+                monkeypatch.setattr(auth, "current_user", lambda request: user)
+                csrf = re.search(r'name="csrf-token" content="([^"]+)"',client.get("/risks").text).group(1)
+                client.headers.update({"X-CSRF-Token":csrf})
             yield client,user,local,main
         finally:
             outer.rollback()

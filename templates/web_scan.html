@@ -1,15 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Web Scan{% endblock %}
 {% block style %}
+    #scan-form details code { white-space: normal; overflow-wrap: anywhere; }
     .scan-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 1.25rem; align-items: start; }
     .scan-grid > section { min-width: 0; }
     @media (max-width: 900px) { .scan-grid { grid-template-columns: 1fr; } }
     .form-group { margin-bottom: 1.05rem; }
-    #scan-form details { margin: 1rem 0; min-width: 0; }
-    #scan-form summary { cursor: pointer; font-weight: 600; }
-    #scan-form details label { margin-top: .8rem; }
-    #scan-form details code { white-space: normal; overflow-wrap: anywhere; }
-    #scan-form input[type=file] { min-width: 0; max-width: 100%; box-sizing: border-box; }
     label { display: block; margin-bottom: 0.4rem; font-size: 0.8rem; font-weight: 600; }
     input, select {
         width: 100%; padding: 0.7rem 0.8rem; background: #fbfcfe; border: 1px solid var(--border-strong);
@@ -33,7 +29,7 @@
     </div>
 </div>
 
-<p><a class="btn btn-ghost" href="/web/history">Website measurement history</a></p>
+<p><a class="btn btn-ghost" href="/web/history">Website measurement history</a> <a class="btn btn-ghost" href="/composer-deployments">Composer deployments</a></p>
 <div class="scan-grid">
     <section class="card card-pad">
         <h2 class="section">New Web Scan</h2>
@@ -41,6 +37,9 @@
             <div class="form-group">
                 <label for="url">Target URL</label>
                 <input type="text" id="url" placeholder="https://example.com" required>
+                <label for="approved-pages">Additional public pages (optional)</label>
+                <input id="approved-pages" type="text" maxlength="295" placeholder="/about, /contact" aria-describedby="page-help">
+                <p id="page-help" class="hint">Approve up to three paths on this site. Each is followed only if linked from the submitted page or another approved page. Leave blank for a single-page scan.</p>
                 <div class="hint">Passive only — reads headers, cookies &amp; TLS. Scan sites you own or are authorized to test.</div>
             </div>
             <div class="form-group">
@@ -55,13 +54,28 @@
                 <div class="hint" style="color:#c0383c">No active tokens available.{% if user and user.role == 'admin' %} <a href="/tokens" style="color:var(--brand-navy);font-weight:700">Generate one →</a>{% else %} Ask an admin to issue one.{% endif %}</div>
                 {% endif %}
             </div>
-            <details><summary>PHP dependency evidence (optional)</summary>
+            <details><summary>Optional deployment evidence</summary>
+            <label for="npm-lock">Deployment package-lock.json (optional)</label>
+            <input type="file" id="npm-lock" accept=".json" aria-describedby="npm-help">
+            <p class="hint" id="npm-help">Use the lockfile for this deployment. Only supported package names and versions are sent; the file stays in your browser.</p>
             <label for="composer-lock">Deployment composer.lock</label>
             <input type="file" id="composer-lock" accept=".lock,.json">
             <p class="hint">Lockfile alone: check Twig, PHPMailer and the full Symfony framework against local CVEs.</p>
             <label for="composer-audit">Native Composer audit evidence</label>
             <input type="file" id="composer-audit" accept=".json">
             <p class="hint">For all production packages, generate evidence in the matching deployment project using <code>python3 /path/to/smartscanl/scripts/composer_evidence.py &gt; audit.json</code>. Select both files. Raw files and private package names stay in your browser.</p>
+            <label for="capture-file">Public response capture (optional HAR)</label>
+            <input type="file" id="capture-file" accept=".har,.json" aria-describedby="capture-help">
+            <p class="hint" id="capture-help">Use a signed-out capture you own, from the submitted origin. The browser reads it locally and sends counts only. No captured URL is replayed.</p>
+            <label for="contract-file">Deployment API contract (optional JSON)</label>
+            <input type="file" id="contract-file" accept=".json" aria-describedby="contract-help">
+            <p class="hint" id="contract-help">Reads OpenAPI 3.0/3.1 declarations and supported components within this file. Only counts are sent. No API calls or external files are fetched.</p>
+            <label for="integrity-file">Trusted baseline and deployment manifests (optional JSON)</label>
+            <input type="file" id="integrity-file" accept=".json" aria-describedby="integrity-help">
+            <p id="integrity-help" class="hint">Provide expected and current arrays of {path, sha256} for the same deployment root. To check known file signatures, include a trusted known_malicious_sha256 list. Only counts are sent.</p>
+            <label for="access-file">Application access tests (optional JUnit XML)</label>
+            <input type="file" id="access-file" accept=".xml" aria-describedby="access-help">
+            <p id="access-help" class="hint">Use the deployment’s security360.access@origin test suite for access, upload and application-policy checks. Only recognized test outcomes are sent; logs stay in your browser.</p>
             </details>
             <button type="submit" class="btn" id="submit-btn" {% if not tokens %}disabled{% endif %}>Run Passive Scan</button>
             <div id="loader"><span class="spinner"></span> Scanning… please wait.</div>
@@ -80,6 +94,10 @@
 
 {% block scripts %}
 <script src="/static/app.js"></script>
+<script src="/static/exposure-review.js"></script>
+<script src="/static/contract-review.js"></script>
+<script src="/static/integrity-review.js"></script>
+<script src="/static/access-review.js"></script>
 <script src="/static/composer-review.js"></script>
 <script>
 const urlInput = document.getElementById('url');
@@ -121,14 +139,34 @@ document.getElementById('scan-form').addEventListener('submit', async (e) => {
     btn.disabled = true; btn.textContent = 'Scanning…'; loader.style.display = 'flex';
     let navigating = false;
     try {
-        const composer_evidence = await readComposerEvidence(document.getElementById('composer-lock').files[0], document.getElementById('composer-audit').files[0]);
+        const file=document.getElementById('npm-lock').files[0];
+        let deps=[];
+        if(file){
+            if(file.size>2*1024*1024) throw new Error('Choose a lockfile no larger than 2 MiB.');
+            let lock;
+            try { lock=JSON.parse(await file.text()); } catch { throw new Error('Invalid lockfile JSON.'); }
+            if(![2,3].includes(lock?.lockfileVersion) || !lock.packages || Array.isArray(lock.packages) || typeof lock.packages!=='object')
+                throw new Error('Use an npm v2 or v3 lockfile with a packages section.');
+            for(const name of ['jquery','bootstrap']){
+                const entry=lock.packages['node_modules/'+name];
+                if(entry && !entry.dev && !entry.link && (!entry.name || entry.name===name) &&
+                    typeof entry.version==='string' && /^(0|[1-9]\d{0,5})(\.(0|[1-9]\d{0,5})){2}$/.test(entry.version))
+                    deps.push({name,version:entry.version});
+            }
+            if(!deps.length) throw new Error('No supported top-level jQuery or Bootstrap release found. Remove the file to scan without it.');
+        }
+        const capture=await Security360Exposure.fromFile(document.getElementById('capture-file').files[0],urlInput.value);
+        const contract=await Security360Contract(document.getElementById('contract-file').files[0]);
+        const integrity=await Security360Integrity(document.getElementById('integrity-file').files[0]);
+        const access=await Security360Access(document.getElementById('access-file').files[0],urlInput.value);
+        const composer_evidence = await readComposerEvidence(document.getElementById('composer-lock').files[0],document.getElementById('composer-audit').files[0]);
         const res = await fetch('/scan-web', {
             method: 'POST', headers: { 'Content-Type': 'application/json', ...VulnSense.csrfHeaders() },
-            body: JSON.stringify({ url: urlInput.value, token, composer_evidence })
+            body: JSON.stringify({ url: urlInput.value, token, composer_evidence, locked_dependencies:deps, capture_review:capture, contract_review:contract, integrity_review:integrity, access_review:access, pages:document.getElementById('approved-pages').value.split(',').map(s=>s.trim()).filter(Boolean) })
         });
         if (res.ok) { const d = await res.json(); navigating = true; location.href = `/web-report/${encodeURIComponent(d.scan_id)}/html`; }
         else { const err = await res.json(); alert('Error: ' + (err.detail || 'Scan failed')); }
-    } catch (err) { alert(err.message || 'Unable to complete scan'); }
+    } catch (err) { alert(err.message || 'Unable to complete website scan.'); }
     finally { if (!navigating) { btn.disabled = false; btn.textContent = 'Run Passive Scan'; loader.style.display = 'none'; loadHistory(); } }
 });
 

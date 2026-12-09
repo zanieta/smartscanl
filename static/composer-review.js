@@ -26,6 +26,8 @@ async function readComposerEvidence(file, auditFile) {
     let envelope;
     try { envelope = JSON.parse(await auditFile.text()); }
     catch { throw new Error("Invalid Composer audit evidence JSON."); }
+    if (!envelope?.audit && envelope?.refresh?.failed === true && envelope.refresh.success === null)
+        throw new Error("The deployment refresh failed before its first successful audit. Retry it on the project host.");
     const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
         b => b.toString(16).padStart(2,"0")).join("");
     if (envelope?.format !== "security360-composer-1" || envelope.sha256 !== digest)
@@ -47,6 +49,27 @@ async function readComposerEvidence(file, auditFile) {
     if (ids.size > 500) throw new Error("Audit exceeds 500 distinct advisories.");
     result.native = {production:lock.packages.length, affected:Object.keys(groups).length,
         advisory_ids:[...ids].sort(), ignored_present:!!Object.keys(audit["ignored-advisories"] || {}).length};
+    if (envelope.refresh) {
+        const {success,attempted,failed,inventory,runtime} = envelope.refresh;
+        const stamp = n => Number.isSafeInteger(n) && n > 0 && n <= Math.floor(Date.now()/1000)+300;
+        if (!stamp(success) || !stamp(attempted) || attempted < success || typeof failed !== "boolean")
+            throw new Error("Invalid refresh timestamps or state.");
+        const meta = {success,attempted,failed};
+        if (inventory != null) {
+            const {matched,missing,different} = inventory;
+            if (![matched,missing,different].every(n=>Number.isSafeInteger(n) && n>=0) ||
+                matched+missing+different !== lock.packages.length) throw new Error("Invalid installed inventory counts.");
+            meta.inventory = {matched,missing,different};
+        }
+        if (runtime != null) {
+            const {sapi,version,at} = runtime;
+            if (!["fpm-fcgi","apache2handler","cgi-fcgi","litespeed"].includes(sapi) ||
+                typeof version !== "string" || !/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(version) || !stamp(at) ||
+                at > success || success-at > 86400) throw new Error("Invalid web runtime sample.");
+            meta.runtime = {sapi,version,at};
+        }
+        result.refresh = meta;
+    }
     return result;
 }
 if (typeof module !== "undefined") module.exports = readComposerEvidence;

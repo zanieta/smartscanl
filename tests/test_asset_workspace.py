@@ -233,14 +233,26 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
     from playwright.sync_api import sync_playwright
     _,user,main,asset=workspace
     nonce=secrets.token_hex(32)
-    from db.models import WebsiteMeasurement
+    import json
+    from db.models import Scan, WebsiteMeasurement
     with tenant_env[2]() as db:
+        sample=db.get(Scan,"web-1")
+        from scanner.homepage_evidence import inventory
+        markup=b'<meta name="generator" content="WordPress 6.4.2"><input type="file"><script src="/jquery-3.3.1.js"></script>'
+        counts=dict(skipped=2,blocked=1,name_only=1,config_body=1,database_body=0,listing_body=0,other=0)
+        contract=dict(auth_declared=1,anonymous_allowed=1,unspecified=0,unknown=0,multipart=1,unresolved_paths=1,unresolved_bodies=1)
+        integrity=dict(added=1,changed=1,missing=0,unchanged=0,script_differences=1)
+        access=dict(test_anonymous_denied="passed",test_other_user_denied="failed",test_signed_out_denied="not assessed",test_disallowed_upload_rejected="failed")
+        sample.payload=json.dumps({**json.loads(sample.payload),"access_review":access,"integrity_review":integrity,"contract_review":contract,"capture_review":counts,"homepage_evidence":inventory(markup,False),"page_coverage":[
+            {"page":"Submitted page","status":"inspected","http":200,"forms":1,"methods":{"get":0,"post":1,"other":0},
+             "apis":["/api/contact"],"parameters":["email"],"outside":1},
+            {"page":"/restricted","status":"blocked","http":406}]})
         db.add(WebsiteMeasurement(client_id=1, origin="https://website.example/",
                                   scope_key="0"*64, status_code=406, measured_at="2026-12-01T12:00:00Z"))
         db.commit()
     async def fixture_app(scope,receive,send):
         if (scope["type"]!="http" or scope["method"] not in ("GET","POST") or
-                (scope["path"] not in ("/","/fleet","/login","/2fa/verify","/risks","/reports","/dashboard/reports",
+                (scope["path"] not in ("/","/fleet","/composer-deployments","/login","/2fa/verify","/risks","/reports","/dashboard/reports",
                                        "/pc","/web","/web/history","/reassessment-requests","/clients","/tokens","/admin/users","/admin/network",
                                        "/api/scans","/api/web-scans","/api/scans-by-client") and
                  not scope["path"].startswith(("/assets","/report/","/web-report/","/static/","/static-dashboard/","/remediation","/api/ubuntu-evidence/"))) or
@@ -285,31 +297,84 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                         page.goto(base+path,wait_until="networkidle")
                         assert page.locator("nav [aria-current=page]").text_content()==label
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(width,path)
-                        if path == "/web":
-                            page.get_by_text("PHP dependency evidence (optional)", exact=True).click()
-                            assert page.get_by_label("Native Composer audit evidence").is_visible()
+                        if path=="/web":
+                            href=page.get_by_role("link",name="Composer deployments").get_attribute("href")
+                            page.goto(base+href,wait_until="networkidle")
+                            assert page.get_by_role("heading",name="Composer deployments",exact=True).is_visible()
                             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-                            if width == 375:
-                                # Submit real files using the normal form; isolate the live scan from UI QA.
+                            page.goto(base+"/web",wait_until="networkidle")
+                            page.get_by_label("Additional public pages (optional)").fill("/about, /restricted")
+                            if width==375:
+                                sent=[]
+                                def capture(route):
+                                    sent.append(route.request.post_data_json)
+                                    route.fulfill(content_type="application/json",body='{"scan_id":"web-1"}')
+                                page.route("**/scan-web",capture)
+                                page.locator("#url").fill("https://fixture.example/")
+                                page.locator("#token").select_option(index=1)
+                                page.get_by_text("Optional deployment evidence",exact=True).click()
+                                page.locator("#npm-lock").set_input_files({"name":"package-lock.json","mimeType":"application/json",
+                                    "buffer":b'{"lockfileVersion":3,"packages":{"node_modules/jquery":{"version":"3.3.1","resolved":"private-registry-secret"},"node_modules/bootstrap":{"version":"3.0.0","dev":true}}}'})
                                 import hashlib, json
-                                lock = b'{"packages":[{"name":"private/module","version":"1.0.0"}]}'
+                                lock = b'{"packages":[{"name":"twig/twig","version":"v3.13.0","dist":{"url":"private-composer"}},{"name":"private/module","version":"1.0.0"}],"packages-dev":[{"name":"private/vendor","version":"6.0.0"}]}'
                                 audit = {"format":"security360-composer-1", "sha256":hashlib.sha256(lock).hexdigest(),
                                          "audit":{"advisories":{"private/module":[{"packageName":"private/module","cve":"CVE-2099-1234"}]}}}
                                 for selector,name,data in (("#composer-lock","composer.lock",lock),
                                                            ("#composer-audit","audit.json",json.dumps(audit).encode())):
                                     page.locator(selector).set_input_files({"name":name,"mimeType":"application/json","buffer":data})
-                                sent = []
-                                def submit(route):
-                                    sent.append(route.request.post_data_json)
-                                    route.fulfill(content_type="application/json",body='{"scan_id":"web-1"}')
-                                page.route("**/scan-web", submit)
-                                page.locator("#url").fill("https://example.org/")
-                                page.locator("#token").select_option(index=1)
+                                def entry(url,status=200,headers=None,body=""):
+                                    return dict(request=dict(url=url,method="GET",headers=headers or [],cookies=[]),
+                                                response=dict(status=status,content=dict(text=body,mimeType="text/plain")))
+                                example="https://fixture.example/"
+                                entries=[entry(example+".env",body="DEMO_ALPHA=private-fixture\nDEMO_BETA=two"),
+                                         entry(example+"archive.bak"),entry(example+".env",406,body="DEMO_ALPHA=one\nDEMO_BETA=two"),
+                                         entry("https://other.invalid/.env"),entry(example+".env",headers=[dict(name="Cookie",value="private-cookie")])]
+                                page.locator("#capture-file").set_input_files({"name":"sample.har","mimeType":"application/json",
+                                    "buffer":json.dumps({"log":{"entries":entries}}).encode()})
+                                schema={"openapi":"3.1.0","security":[{"example":[]}],"paths":{
+                                    "/private-operation":{"$ref":"#/components/pathItems/PrivateItem"},
+                                    "/unresolved":{"$ref":"https://external.invalid/spec"}}}
+                                schema["components"]={"securitySchemes":{"example":{"type":"http","scheme":"bearer"}},"pathItems":{"PrivateItem":{
+                                    "get":{"requestBody":{"$ref":"https://external.invalid/body"}},
+                                    "post":{"security":[{}],"requestBody":{"$ref":"#/components/requestBodies/PrivateBody"}}}},
+                                    "requestBodies":{"PrivateBody":{"content":{"multipart/form-data":{}}}}}
+                                page.locator("#contract-file").set_input_files({"name":"spec.json","mimeType":"application/json",
+                                    "buffer":json.dumps(schema).encode()})
+                                pair={"expected":[{"path":"private-release.php","sha256":"a"*64}],
+                                      "current":[{"path":"private-release.php","sha256":"b"*64},{"path":"style.css","sha256":"a"*64}]}
+                                page.locator("#integrity-file").set_input_files({"name":"pair.json","mimeType":"application/json",
+                                    "buffer":json.dumps(pair).encode()})
+                                page.locator("#access-file").set_input_files({"name":"test.xml","mimeType":"application/xml",
+                                    "buffer":b'<testsuites><testsuite name="security360.access@https://fixture.example"><testcase name="test_anonymous_denied"/><testcase name="test_other_user_denied"><failure>private-log</failure></testcase><testcase name="test_disallowed_upload_rejected"><failure/></testcase></testsuite></testsuites>'})
                                 page.locator("#submit-btn").click()
                                 page.wait_for_url("**/web-report/web-1/html")
-                                assert sent[0]["composer_evidence"]["native"]["advisory_ids"] == ["CVE-2099-1234"]
+                                assert sent[0]["locked_dependencies"]==[{"name":"jquery","version":"3.3.1"}]
+                                assert sent[0]["composer_evidence"]["native"]["advisory_ids"]==["CVE-2099-1234"]
                                 assert "private/module" not in str(sent)
-                                page.unroute("**/scan-web", submit)
+                                assert "private-composer" not in str(sent) and "private/vendor" not in str(sent)
+                                assert "private-registry-secret" not in str(sent)
+                                assert sent[0]["capture_review"]==counts
+                                assert sent[0]["access_review"]==access and "private-log" not in str(sent)
+                                assert sent[0]["contract_review"]==contract and "private-operation" not in str(sent)
+                                assert "PrivateBody" not in str(sent) and "external.invalid" not in str(sent)
+                                assert sent[0]["integrity_review"]==integrity and "private-release" not in str(sent)
+                                assert all(v not in str(sent) for v in ("private-fixture",".env","archive.bak","private-cookie"))
+                                page.unroute("**/scan-web")
+                            page.goto(base+"/web-report/web-1/html",wait_until="networkidle")
+                            coverage=page.get_by_role("region",name="Page coverage")
+                            capture_section=page.get_by_role("region",name="Exposure evidence")
+                            assert "not assessed" in page.get_by_role("region",name="Application access tests").inner_text()
+                            assert "Disallowed file type rejected" in page.get_by_role("region",name="Application access tests").inner_text()
+                            assert "No endpoints were contacted" in page.get_by_role("region",name="API contract review").inner_text()
+                            assert "Request body definitions not evaluated" in page.get_by_role("region",name="API contract review").inner_text()
+                            assert "Filename only" in capture_section.inner_text()
+                            capture_section.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"exposure-{width}.png"))
+                            evidence=page.get_by_role("region",name="Homepage evidence")
+                            assert "Evidence: filename" in evidence.inner_text() and "File inputs: 1" in evidence.inner_text()
+                            assert "WordPress" in evidence.inner_text()
+                            assert "HTTP 406" in coverage.inner_text() and "/api/contact" in coverage.inner_text()
+                            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                            coverage.screenshot(path=str(Path(os.getenv("CONSOLE_SCREENSHOT_DIR") or tmp_path)/f"page-coverage-{width}.png"))
                         if path=="/web/history":
                             page.get_by_role("link",name="History for this website").click()
                             assert page.get_by_text("Not assessed",exact=True).is_visible()

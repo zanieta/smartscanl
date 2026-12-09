@@ -6,6 +6,17 @@ from sqlalchemy.orm import declarative_base, relationship
 Base = declarative_base()
 
 
+class ComposerDeployment(Base):
+    __tablename__ = "composer_deployments"
+    id = Column(String(36), primary_key=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
+    label = Column(String(80), nullable=False)
+    credential_hash = Column(String(64), unique=True)
+    latest = Column(JSON)
+    attempted = Column(Integer)
+    failed = Column(Boolean, nullable=False, default=False)
+
+
 class FleetScanner(Base):
     __tablename__ = "fleet_scanners"
     id = Column(String(36), primary_key=True)

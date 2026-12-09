@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 
-def main():
+def collect():
     lock = Path("composer.lock")
     digest = hashlib.sha256(lock.read_bytes()).hexdigest()
     run = subprocess.run(
@@ -16,6 +16,9 @@ def main():
     if run.returncode not in (0, 1, 2, 3):
         raise ValueError("Composer audit failed.")
     result = json.loads(run.stdout)
+    if any(marker in run.stderr.lower() for marker in
+           (b"could not be fully loaded", b"from the local cache", b"failed to download", b"timed out")):
+        raise ValueError("Registry response incomplete or cached after a connection failure.")
     # Older Composer versions also return a bitmask for abandoned packages.
     if not isinstance(result, dict) or "advisories" not in result or result.get("unreachable-repositories"):
         raise ValueError("Missing advisory results or an advisory repository was unreachable.")
@@ -23,11 +26,14 @@ def main():
         raise ValueError("Composer returned an error without a reported policy result.")
     if digest != hashlib.sha256(lock.read_bytes()).hexdigest():
         raise ValueError("The lockfile changed during the audit.")
-    print(json.dumps({"format":"security360-composer-1","sha256":digest,"audit":result}))
+    if not isinstance(result["advisories"], (dict, list)) or (
+            isinstance(result["advisories"], list) and result["advisories"]):
+        raise ValueError("Invalid advisory collection.")
+    return {"format":"security360-composer-1","sha256":digest,"audit":result}
 
 
 if __name__ == "__main__":
     try:
-        main()
+        print(json.dumps(collect()))
     except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
         sys.exit(f"Could not generate Composer evidence: {exc}")

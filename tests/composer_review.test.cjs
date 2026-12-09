@@ -3,6 +3,17 @@ const assert = require("node:assert/strict");
 const read = require("../static/composer-review.js");
 const file = value => new Blob([JSON.stringify(value)]);
 const {createHash, webcrypto} = require("node:crypto");
+test("scheduled snapshot carries only trusted fields, distinguishes CLI and web PHP", async () => {
+    const lock=file({packages:[]}), now=Math.floor(Date.now()/1000);
+    const sha256=createHash("sha256").update(Buffer.from(await lock.arrayBuffer())).digest("hex");
+    const payload=runtime=>file({format:"security360-composer-1",sha256,audit:{advisories:[]},
+        refresh:{success:now,attempted:now,failed:true,inventory:{matched:0,missing:0,different:0,secret:"local"},
+        runtime:{version:"8.3.0",at:now,sapi:runtime},private_name:"internal/app"}});
+    const out=await read(lock,payload("fpm-fcgi"));
+    assert.equal(out.refresh.failed,true);
+    assert.ok(!JSON.stringify(out).includes("internal/app") && !JSON.stringify(out).includes("secret"));
+    await assert.rejects(read(lock,payload("cli")),/Invalid web runtime/);
+});
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 test("native audit matches exact lock bytes and exports only advisory identifiers and counts", async () => {

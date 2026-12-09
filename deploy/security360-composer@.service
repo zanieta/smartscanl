@@ -1,0 +1,14 @@
+[Unit]
+Description=Refresh production Composer evidence for %i
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/security360/%i.env
+WorkingDirectory=%h
+ExecStart=/usr/bin/env --chdir=${PROJECT_DIR} /usr/bin/python3 ${REFRESH_SCRIPT} --state %S/security360-composer-%i --runtime-sample %S/security360-composer-%i/runtime.json
+StateDirectory=security360-composer-%i
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=4min

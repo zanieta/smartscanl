@@ -65,6 +65,7 @@
     <div class="info-item"><span class="info-label">HTTPS</span><span class="info-value">{{ "Yes" if report.https else "No" }}{% if report.redirects_to_https is false %} (no HTTP redirect){% endif %}</span></div>
     <div class="info-item"><span class="info-label">TLS Issuer</span><span class="info-value">{{ report.tls_issuer }}</span></div>
     <div class="info-item"><span class="info-label">TLS Expires</span><span class="info-value mono">{{ report.tls_expiry }}</span></div>
+    {% if report.tls_protocol %}<div class="info-item"><span class="info-label">Negotiated connection</span><span class="info-value">{{ report.tls_protocol }} · {{ report.tls_cipher }}</span></div>{% endif %}
     <div class="info-item"><span class="info-label">Checks Flagged / Version-matched CVEs</span><span class="info-value">{{ report.checks_flagged }} / {{ report.cves_found }}</span></div>
     <div class="info-item"><span class="info-label">Critical / High</span><span class="info-value">{{ report.critical_count }} / {{ report.high_count }}</span></div>
 </div>
@@ -94,6 +95,11 @@
 {% include 'homepage_evidence.html' %}
 {% if report.composer_review %}{% set c = report.composer_review %}
 <section class="card card-pad" aria-label="PHP dependency review"><h2 class="section">PHP dependency review</h2>
+{% if c.refresh %}{% set f = c.refresh %}
+<p><strong>{{ 'Stale at scan time' if f.stale else 'Current at scan time' }}</strong> · Last successful audit: {{ f.success_utc }}.{% if f.failed %} Latest refresh failed; showing the previous successful evidence.{% endif %}</p>
+<p>Web PHP runtime at collection: {% if f.runtime %}{{ f.runtime.version }} ({{ f.runtime.sapi }}){% else %}Not assessed{% endif %}.</p>
+<p>Installed Composer metadata: {% if f.inventory %}{{ f.inventory.matched }} production versions match the lockfile, {{ f.inventory.different }} differ, {{ f.inventory.missing }} not listed.{% else %}Not assessed.{% endif %}</p>
+{% endif %}
 {% if c.native %}<h3>Composer-native advisory results</h3>
 <p>Production inventory: {{ c.native.production }} · Packages with reported advisories: {{ c.native.affected }}.</p>
 <p>Distinct advisory IDs: {{ c.native.advisory_ids|join(', ') or 'None reported' }}.</p>
@@ -103,6 +109,46 @@
 {% for d in c.packages %}<p>{{ d.name }} {{ d.version }} · {{ d.advisories|join(', ') or 'No local advisory matches' }}</p>{% endfor %}
 <p>Owner-supplied deployment evidence, not verified installed code. No match does not establish safety. Advisory candidates are not counted as website findings.</p>
 </section>{% endif %}
+{% if report.access_review %}
+<section class="card card-pad" aria-label="Application access tests"><h2>Application access tests</h2>
+<p>Reported by the application owner’s test suite, not independently verified on the live site. Failed tests need review and do not change the vulnerability count.</p><dl>
+{% for key, label in [('test_anonymous_denied','Signed-out visitor denied'),('test_other_user_denied','Other customer denied'),('test_signed_out_denied','Access denied after logout')] %}
+<dt>{{ label }}</dt><dd>{{ report.access_review[key] }}</dd>{% endfor %}</dl>
+{% set optional_controls = {"test_allowed_upload_accepted":"Allowed file accepted","test_disallowed_upload_rejected":"Disallowed file type rejected","test_oversize_upload_rejected":"Oversized file rejected","test_sql_parameters_bound":"Database queries bind input parameters","test_output_encoded":"Untrusted text encoded for its output context","test_csrf_enforced":"State changes require CSRF protection","test_outbound_destination_restricted":"Outbound destination policy enforced","test_session_revoked":"Revoked session rejected","test_rest_object_policy":"REST object permissions enforced","test_graphql_field_policy":"GraphQL field permissions enforced"} %}
+{% for key,label in optional_controls.items() if key in report.access_review %}
+{% if loop.first %}<h3>Additional application tests</h3><dl>{% endif %}
+<dt>{{ label }}</dt><dd>{{ report.access_review[key] }}</dd>
+{% if loop.last %}</dl>{% endif %}{% endfor %}
+<p>Unlisted controls were not assessed. For uploads, compare rejection tests with a successful allowed upload.</p></section>{% endif %}
+{% if report.integrity_review %}{% set ir=report.integrity_review %}
+<section class="card card-pad" aria-label="Deployment integrity"><h2 class="section">Deployment integrity</h2>
+<p>Owner-supplied manifests: {{ ir.added }} added, {{ ir.changed }} changed, {{ ir.missing }} missing, {{ ir.unchanged }} unchanged.</p>
+{% if ir.known_digest_matches is defined and ir.known_digest_matches is not none %}<p>Current files matching the supplied known-malicious SHA-256 list: {{ ir.known_digest_matches }}. Verify matches against the source of that list. Modified or unknown malware may not match.</p>{% endif %}
+<p>Added or changed server-script filenames: {{ ir.script_differences }}. Review differences against the release record. A changed script is not proof of a webshell, and matching manifests do not prove a clean host.</p></section>{% endif %}
+{% if report.contract_review %}{% set cr=report.contract_review %}
+<section class="card card-pad" aria-label="API contract review"><h2 class="section">API contract review</h2>
+<p>Owner-supplied OpenAPI declarations. No endpoints were contacted. These counts do not verify authentication, access control or upload safety.</p>
+<dl>{% for key,label in [('auth_declared','Operations declaring authentication'),('anonymous_allowed','Operations explicitly permitting anonymous access'),('unspecified','Operations with no security declaration'),('unknown','Operations with unsupported definitions'),('multipart','Operations declaring multipart form data'),('unresolved_paths','Path items not evaluated'),('unresolved_bodies','Request body definitions not evaluated')] if key in cr %}
+<dt>{{ label }}</dt><dd>{{ cr[key] }}</dd>{% endfor %}</dl>
+{% if 'unresolved_bodies' not in cr %}<p>This report did not measure unresolved request bodies.</p>{% endif %}</section>{% endif %}
+{% if report.capture_review %}{% set cap=report.capture_review %}
+<section class="card card-pad" aria-label="Exposure evidence"><h2 class="section">Exposure evidence</h2>
+<p>Owner-supplied capture, not a live exposure finding. A successful captured response is not proof of current public access. Paths, values and body samples are not stored.</p>
+{% if report.capture_review.private_key_marker %}<p>Private-key-shaped text in captured responses: {{ report.capture_review.private_key_marker }}. Review the capture privately; this does not establish whether the material is usable or still exposed.</p>{% endif %}
+<dl>{% for key,label in [('config_body','Configuration-like bodies'),('database_body','Database dump markers'),('listing_body','Directory index markers'),('name_only','Filename only; content not established'),('blocked','Unsuccessful or unusable HTTP status; not assessed'),('skipped','Outside scope or ineligible request'),('other','Other successful responses; no supported marker')] %}
+<dt>{{ label }}</dt><dd>{{ cap[key] }}</dd>{% endfor %}</dl>
+<p>Only selected patterns in the first 64 Ki characters of unencoded bodies are considered. Zero does not mean no exposure.</p></section>{% endif %}
+{% if report.page_coverage %}<section class="card card-pad" aria-label="Page coverage" style="overflow-wrap:anywhere">
+<h2 class="section">Page coverage</h2>
+<p>Inventory only. Forms are never submitted. Header findings and comparisons apply to the submitted page, not every page listed here.</p>
+{% for row in report.page_coverage %}<article><h3>{{ row.page }}</h3>
+<p><strong>{{ row.status|capitalize }}</strong>{% if row.http %} · HTTP {{ row.http }}{% endif %}
+{% if row.reason %} · {{ row.reason }}.{% endif %}</p>
+{% if row.forms is defined %}<p>Forms: {{ row.forms }} (GET {{ row.methods['get'] }}, POST {{ row.methods['post'] }}, other {{ row.methods['other'] }}).
+Out-of-scope references skipped: {{ row.outside }}.{% if row.unapproved is defined %} Other same-site page links not followed: {{ row.unapproved }}.{% endif %}</p>
+<p>Parameter names: {{ row.parameters|join(', ') or 'None observed' }}<br>
+API references (not requested): {{ row.apis|join(', ') or 'None observed' }}</p>{% endif %}
+</article>{% endfor %}</section>{% endif %}
 <section class="card card-pad" aria-label="Website changes">
 <h2 class="section">Changes since previous scan</h2>
 {% if delta %}

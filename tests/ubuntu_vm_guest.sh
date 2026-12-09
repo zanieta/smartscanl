@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 umask 077
 mode=$1
+baseline=${2:-2026.11.29-rc10}
 [[ $(systemd-detect-virt) == kvm || $(systemd-detect-virt) == qemu ]]
 [[ $(hostname) == security360-qa-* && ! -e /opt/vulnsense ]]
 dir=/run/security360-qa
@@ -24,9 +25,8 @@ tar xzf "$dir/previous.tgz" -C /srv/previous
 base=/srv/candidate
 if [[ $mode == upgrade ]]; then
     base=/srv/previous
-    # Rehearse an upgrade of the published RC10 build.
     export HOME=/root
-    [[ $(cat "$base/VERSION") == 2026.11.29-rc10 ]]
+    [[ $(cat "$base/VERSION") == "$baseline" ]]
 fi
 export APP_HOST=localhost NVD_API_KEY='' RUN_FULL_SYNC=no OLLAMA_MODEL=smollm2:135m
 export ADMIN_PASSWORD=$(openssl rand -hex 24) BREAKGLASS_PASSWORD=$(openssl rand -hex 24)
@@ -57,7 +57,7 @@ if [[ $mode == upgrade ]]; then
     runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d vulnsense -c "INSERT INTO scans(scan_id, scan_type, target, payload) VALUES ('qa-upgrade-host','pc','legacy.example','{\"host\":\"legacy.example\"}')"
     oldproxy=$(sha256sum /etc/nginx/sites-available/vulnsense)
     stage=upgrade
-    say "applying candidate update to installed RC10"
+    say "applying candidate update to installed $baseline"
     timeout 600 bash /srv/candidate/install/update.sh /srv/candidate
     [[ $(sha256sum .env) == "$oldenv" && $(sha256sum /etc/nginx/sites-available/vulnsense) == "$oldproxy" ]]
     [[ $(runuser -u postgres -- psql -XAt -d vulnsense -c "SELECT count(*) FROM assets WHERE identity='legacy.example' AND client_id IS NULL") == 1 ]]
@@ -66,6 +66,9 @@ if [[ $mode == upgrade ]]; then
     [[ ${#backups[@]} == 1 ]]
     runuser -u postgres -- createdb qa_restore
     runuser -u postgres -- pg_restore --exit-on-error --no-owner -d qa_restore <"${backups[0]}"
+    for database in vulnsense qa_restore; do
+        [[ $(runuser -u postgres -- psql -XAt -d "$database" -c "SELECT count(*) FROM scans WHERE scan_id='qa-upgrade-host' AND payload::json->>'host'='legacy.example'") == 1 ]]
+    done
     [[ $(runuser -u postgres -- psql -XAt -d qa_restore -c "SELECT count(*) FROM clients WHERE name='QA-upgrade-marker'") == 1 ]]
     SSL_CERT_FILE=/etc/ssl/certs/qa.crt .venv/bin/python scripts/smoke_stack.py --env-file .env --base-url https://localhost
 fi
@@ -81,4 +84,26 @@ runuser -u vulnsense -- .venv/bin/python -m scripts.ubuntu_evidence | .venv/bin/
 stage=guide-model
 topic=$(OLLAMA_BASE_URL=http://localhost:11434 OLLAMA_MODEL=smollm2:135m .venv/bin/python -c 'from agent.guide_focus import suggest_focus; print(suggest_focus("file.mode.shadow",{"observed":"0644","expected":"no group write or other read/write"}) or "Unavailable")')
 say "small-model review focus: $topic"
+stage=cookie-report
+# Local fixture only, in a VM discarded after this gate. Never edit a deployed .env.
+ip address add 10.254.254.2/32 dev lo
+install -d /run/systemd/system/vulnsense.service.d
+install -o root -g vulnsense -m 0640 .env /run/section21-cookie.env
+sed -i -e 's/^WEB_SCAN_ALLOW_PRIVATE=.*/WEB_SCAN_ALLOW_PRIVATE=1/' \
+       -e 's|^OLLAMA_BASE_URL=.*|OLLAMA_BASE_URL=http://127.0.0.1:1|' /run/section21-cookie.env
+printf '%s\n' '[Service]' 'BindReadOnlyPaths=/run/section21-cookie.env:/opt/vulnsense/.env' >/run/systemd/system/vulnsense.service.d/cookie.conf
+systemctl daemon-reload && systemctl restart vulnsense
+curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://localhost/login >/dev/null
+PYTHONPATH=/opt/vulnsense .venv/bin/python /srv/candidate/tests/installed_cookie_gate.py "$mode"
+say "cookie gate passed: two scans, two policy findings per scan, no sentinel in JSON or HTML"
+if [[ -f "$dir/browser-qa.tgz" ]]; then
+    stage=contract-browser-dependencies
+    qa_tools=$(mktemp -d /var/tmp/browser-qa.XXXXXXXX)
+    tar xzf "$dir/browser-qa.tgz" --no-same-owner -C "$qa_tools"
+    export PYTHONPATH="/opt/vulnsense:$qa_tools/libs" PLAYWRIGHT_BROWSERS_PATH="$qa_tools/browsers"
+    .venv/bin/python -m playwright install-deps chromium
+    stage=contract-browser
+    .venv/bin/python /srv/candidate/tests/installed_contract_gate.py "$mode"
+    say "PASS OpenAPI browser import: positive, unresolved and unknown counts; no raw contract in request or saved report"
+fi
 say "PASS installed version $(cat VERSION), database, Nginx, login, service, timer and collector"

@@ -4,10 +4,19 @@
 {% if e.status in ('inspected','partial') %}
 <p>{{ 'Partial HTML sample' if e.status=='partial' else 'Homepage HTML inspected' }}. These observations are not counted as vulnerabilities.</p>
 <h3>Frontend libraries</h3>
-{% for a in e.assets %}<p><strong>{{ a.name }}</strong> · {{ a.version or 'Version not exposed' }} · <code>{{ a.file }}</code></p>{% else %}<p>No recognized jQuery or Bootstrap reference in the inspected markup.</p>{% endfor %}
+{% for a in e.assets %}<p><strong>{{ a.name }}</strong> · {{ a.version or 'Version not exposed' }} · <code>{{ a.file }}</code>{% if a.source %} · Evidence: {{ a.source }}{% endif %}</p>{% else %}<p>No recognized jQuery or Bootstrap reference in the inspected markup.</p>{% endfor %}
+{% for g in e.generators %}<p>Declared by generator metadata: <strong>{{ g.name }}</strong> · {{ g.version or 'Version not exposed' }}. Not independently verified.</p>{% endfor %}
 <h3>Forms and visible controls</h3><p>Forms: {{ e.forms }} · Hidden inputs: {{ e.hidden }} · CAPTCHA widget marker: {{ 'observed' if e.captcha else 'not observed in sample' }}.</p>
 {% if e.methods %}<p>Form methods in markup: GET {{ e.methods['get'] }} · POST {{ e.methods['post'] }} · Other {{ e.methods['other'] }}. No forms submitted.</p>{% endif %}
+{% if e.password_controls is defined %}<p>Password fields: {{ e.password_controls }} · File inputs: {{ e.upload_controls }}. Login and upload behavior were not tested.</p>{% endif %}
 <p>A hidden input is not proof of a honeypot. Versions are inferred from references, not verified from file contents.</p>
 {% else %}<p>HTML markup was not assessed.</p>{% endif %}
 <p>Not tested: server-side rate limits, hosting or mail infrastructure, PHP endpoints, and exploitability.</p>
 </section>{% endif %}
+{% if report.dependency_review %}<section class="card card-pad" aria-label="Dependency advisory review">
+<h2 class="section">Dependency advisory review</h2>
+<p>Owner-supplied lockfile compared with submitted-page references. These candidates do not verify deployed bytes or count as website findings.</p>
+{% for d in report.dependency_review %}<h3>{{ d.name }}</h3>
+<p>{{ d.status }}. Lockfile: {{ d.locked|join(', ') }} · Page version: {{ d.observed|join(', ') or 'Unknown' }}.</p>
+{% if d.lookup %}<p>Local advisory matches: {{ d.advisories|join(', ') or 'None returned; not a safety verdict' }}.</p>{% endif %}
+{% endfor %}</section>{% endif %}

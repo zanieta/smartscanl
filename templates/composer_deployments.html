@@ -1,0 +1,14 @@
+{% extends "asset_layout.html" %}{% block title %}Composer deployments{% endblock %}
+{% block workspace %}<h1>Composer deployments</h1><p>Latest evidence from enrolled application hosts. Website scan reports remain historical snapshots.</p>
+{% for r in rows %}<section><h2>{{ r.label }}</h2><p>Organization {{ r.client_id }} · {% if not r.credential_hash %}Revoked · {% endif %}
+{% if r.failed %}Latest refresh failed{% elif not r.latest %}Awaiting first refresh{% else %}Refresh received{% endif %}</p>
+{% if r.attempted %}<p>Last attempt (UTC): {{ utcstamp(r.attempted) }}</p>{% endif %}
+{% if r.latest %}{% set s=r.latest.data %}<p>{{ 'Stale' if r.failed or now-r.latest.at>691200 else 'Current' }} · Last successful audit (UTC): {{ utcstamp(r.latest.at) }} · {{ s.native.affected }} of {{ s.native.production }} production packages with reported advisories.</p>
+<p>Advisories: {{ s.native.advisory_ids|join(', ') or 'None reported' }}{% if s.native.ignored_present %} · Ignored advisories present{% endif %}</p>
+<p>Web PHP: {{ s.runtime.version ~ ' (' ~ s.runtime.sapi ~ ')' if s.runtime else 'Not assessed' }}.</p>
+{% if s.inventory %}<p>Installed metadata: {{ s.inventory.matched }} matching · {{ s.inventory.different }} different · {{ s.inventory.missing }} missing.</p>{% endif %}
+{% else %}<p>No successful audit on record.</p>{% endif %}
+{% if user.role=='admin' and r.credential_hash %}<details><summary>Revoke upload credential</summary><form method="post" action="/composer-deployments/{{ r.id }}/revoke"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button>Confirm revocation</button></form></details>{% endif %}</section>
+{% else %}<p>No enrolled deployments on this page.</p>{% endfor %}
+{% if offset %}<a href="?offset={{ [offset-30,0]|max }}">Previous</a>{% endif %} {% if more %}<a href="?offset={{ offset+30 }}">Next</a>{% endif %}
+{% if user.role=='admin' %}<section><h2>Enroll a deployment</h2><form method="post" action="/composer-deployments/enroll"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Organization ID<input required type="number" min="1" name="client_id"></label><label>Application and environment<input required name="label" maxlength="80"></label><button>Issue upload credential</button></form></section>{% endif %}{% endblock %}

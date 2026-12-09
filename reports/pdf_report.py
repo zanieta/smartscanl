@@ -473,5 +473,29 @@ def build_pdf(report: Dict[str, Any], scan_type: str = "web") -> bytes:
     ]))
     story.append(gt)
 
+    if scan_type == "web" and report.get("access_review"):
+        allowed = {"passed", "failed", "error", "not assessed"}
+        labels = {
+            "test_anonymous_denied":"Signed-out visitor denied", "test_other_user_denied":"Other customer denied",
+            "test_signed_out_denied":"Access denied after logout", "test_allowed_upload_accepted":"Allowed file accepted",
+            "test_disallowed_upload_rejected":"Disallowed file type rejected", "test_oversize_upload_rejected":"Oversized file rejected",
+            "test_sql_parameters_bound":"Database queries bind input parameters", "test_output_encoded":"Untrusted text encoded",
+            "test_csrf_enforced":"CSRF protection enforced", "test_outbound_destination_restricted":"Outbound destination policy enforced",
+            "test_session_revoked":"Revoked session rejected", "test_rest_object_policy":"REST object permissions enforced",
+            "test_graphql_field_policy":"GraphQL field permissions enforced",
+        }
+        rows = [[label, report["access_review"][key]] for key,label in labels.items()
+                if report["access_review"].get(key) in allowed]
+        if rows:
+            story.append(PageBreak())
+            _h1(story, styles, "Appendix: Application control tests")
+            story.append(Paragraph("Owner-supplied test results, not independent live verification. "
+                                   "These outcomes do not change the vulnerability count.", styles["Body"]))
+            story.append(Spacer(1, 5 * mm))
+            table = Table([["Control", "Outcome"], *rows], colWidths=[118*mm,46*mm], repeatRows=1)
+            table.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),LIGHT),("FONTNAME",(0,0),(-1,0),"Helvetica-Bold"),
+                                       ("GRID",(0,0),(-1,-1),0.4,BORDER),("TOPPADDING",(0,0),(-1,-1),6)]))
+            story.append(table)
+
     doc.build(story, onFirstPage=_header_footer, onLaterPages=_header_footer)
     return buf.getvalue()
