@@ -56,7 +56,7 @@ def test_delivery_and_revocation(tenant_env):
     user.id,user.role=1,"admin"
     reply=client.post("/composer-deployments/enroll",data=enroll)
     assert reply.status_code==200 and "no-store" in [x.strip() for x in reply.headers["cache-control"].split(",")]
-    token=re.search(r"<code>([A-Za-z0-9_-]{43})</code>",reply.text)[1]
+    token=re.search(r"<code\b[^>]*>([A-Za-z0-9_-]{43})</code>",reply.text)[1]
     with local() as db:
         row=db.query(ComposerDeployment).one()
         assert row.credential_hash!=token
