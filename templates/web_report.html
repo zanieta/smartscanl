@@ -109,6 +109,10 @@
 {% for d in c.packages %}<p>{{ d.name }} {{ d.version }} · {{ d.advisories|join(', ') or 'No local advisory matches' }}</p>{% endfor %}
 <p>Owner-supplied deployment evidence, not verified installed code. No match does not establish safety. Advisory candidates are not counted as website findings.</p>
 </section>{% endif %}
+{% if report.php_source_review %}{% set s=report.php_source_review %}
+<section class="card card-pad" aria-label="PHP source review"><h2 class="section">PHP source review</h2>
+<p>{{ s.files }} selected files. Direct input patterns for review: output encoding {{ s.output_encoding }}, query construction {{ s.query_construction }}, resource destinations {{ s.resource_destination }}, dynamic code {{ s.dynamic_code }}.</p>
+<p>Inspect the reported lines in the local source-review output. These signals alone do not confirm a website vulnerability or malware.</p></section>{% endif %}
 {% if report.access_review %}
 <section class="card card-pad" aria-label="Application access tests"><h2>Application access tests</h2>
 <p>Reported by the application owner’s test suite, not independently verified on the live site. Failed tests need review and do not change the vulnerability count.</p><dl>

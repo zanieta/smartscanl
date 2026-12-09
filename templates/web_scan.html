@@ -73,6 +73,9 @@
             <label for="integrity-file">Trusted baseline and deployment manifests (optional JSON)</label>
             <input type="file" id="integrity-file" accept=".json" aria-describedby="integrity-help">
             <p id="integrity-help" class="hint">Provide expected and current arrays of {path, sha256} for the same deployment root. To check known file signatures, include a trusted known_malicious_sha256 list. Only counts are sent.</p>
+            <label for="php-source">Offline PHP source review (optional JSON)</label>
+            <input type="file" id="php-source" accept=".json" aria-describedby="php-source-help">
+            <p class="hint" id="php-source-help">Select the output of php_source_review.php for the same release. Only counts leave your browser.</p>
             <label for="access-file">Application access tests (optional JUnit XML)</label>
             <input type="file" id="access-file" accept=".xml" aria-describedby="access-help">
             <p id="access-help" class="hint">Use the deployment’s security360.access@origin test suite for access, upload and application-policy checks. Only recognized test outcomes are sent; logs stay in your browser.</p>
@@ -98,6 +101,7 @@
 <script src="/static/contract-review.js"></script>
 <script src="/static/integrity-review.js"></script>
 <script src="/static/access-review.js"></script>
+<script src="/static/php-source-review.js"></script>
 <script src="/static/composer-review.js"></script>
 <script>
 const urlInput = document.getElementById('url');
@@ -159,10 +163,11 @@ document.getElementById('scan-form').addEventListener('submit', async (e) => {
         const contract=await Security360Contract(document.getElementById('contract-file').files[0]);
         const integrity=await Security360Integrity(document.getElementById('integrity-file').files[0]);
         const access=await Security360Access(document.getElementById('access-file').files[0],urlInput.value);
+        const php_source_review=await phpSourceCounts(document.getElementById('php-source').files[0]);
         const composer_evidence = await readComposerEvidence(document.getElementById('composer-lock').files[0],document.getElementById('composer-audit').files[0]);
         const res = await fetch('/scan-web', {
             method: 'POST', headers: { 'Content-Type': 'application/json', ...VulnSense.csrfHeaders() },
-            body: JSON.stringify({ url: urlInput.value, token, composer_evidence, locked_dependencies:deps, capture_review:capture, contract_review:contract, integrity_review:integrity, access_review:access, pages:document.getElementById('approved-pages').value.split(',').map(s=>s.trim()).filter(Boolean) })
+            body: JSON.stringify({ url: urlInput.value, token, composer_evidence, php_source_review, locked_dependencies:deps, capture_review:capture, contract_review:contract, integrity_review:integrity, access_review:access, pages:document.getElementById('approved-pages').value.split(',').map(s=>s.trim()).filter(Boolean) })
         });
         if (res.ok) { const d = await res.json(); navigating = true; location.href = `/web-report/${encodeURIComponent(d.scan_id)}/html`; }
         else { const err = await res.json(); alert('Error: ' + (err.detail || 'Scan failed')); }

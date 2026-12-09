@@ -73,6 +73,11 @@ def test_real_browser_scan_twice(tenant_env,monkeypatch,tmp_path):
                 page.locator("#approved-pages").fill("/about,/team")
                 page.get_by_text("Optional deployment evidence",exact=True).click()
                 page.locator("#access-file").set_input_files(artifacts/"controls.xml")
+                if not ids:
+                    source={"format":"security360-php-source-1","files":[{"input":1,"signals":[
+                        {"rule":"review-output-encoding","line":7,"snippet":"private-php-source"}]}]}
+                    page.locator("#php-source").set_input_files({"name":"review.json","mimeType":"application/json",
+                                                               "buffer":json.dumps(source).encode()})
                 contract={"openapi":"3.1.1","paths":{"/fixture-private-route":{"$ref":"#/components/pathItems/Fixture"}},
                           "components":{"pathItems":{"Fixture":{"post":{"requestBody":{"$ref":"#/components/requestBodies/Upload"}},
                                                                  "patch":{"requestBody":{"$ref":"#/components/requestBodies/Missing"}}}},
@@ -85,6 +90,12 @@ def test_real_browser_scan_twice(tenant_env,monkeypatch,tmp_path):
                 page.wait_for_url("**/web-report/*/html")
                 sid=page.url.split("/")[-2]
                 report=page.request.get(base+"/web-report/"+sid).json()
+                if not ids:
+                    assert report["php_source_review"]==dict(files=1,output_encoding=1,query_construction=0,resource_destination=0,dynamic_code=0)
+                    assert "private-php-source" not in json.dumps(report)
+                    assert page.get_by_role("region",name="PHP source review").is_visible()
+                else:
+                    assert report.get("php_source_review") is None
                 assert page.get_by_role("region",name="Application access tests").locator("dd").all_text_contents()==["passed"]*13
                 assert len(report["access_review"])==13 and set(report["access_review"].values())=={"passed"}
                 assert report["contract_review"]=={"auth_declared":0,"anonymous_allowed":0,"unspecified":2,

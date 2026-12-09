@@ -1,5 +1,7 @@
 # DE-Webnet Security360: PDF acceptance checklist
 
+**Section 2.1 candidate:** see the [seven-row acceptance list](SECTION21-CANDIDATE.md) for this branch's current behavior, limits and operator steps. The earlier release baseline below is historical; it does not describe a remote device's installed version.
+
 Reviewed against all six pages of Feature Summary v1.0. The December 3 implementation baseline (`46ec0a7`) passed 77 Ubuntu tests. The December 4 update extends section 2.2 with journal and SSH configuration evidence. The tagged RC11 installer remains at `61c0928`. Passing locally or appearing on main does not mean a customer installation has been upgraded.
 
 ## Acceptance at a glance

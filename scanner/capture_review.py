@@ -7,6 +7,15 @@ Count = Annotated[int, Field(strict=True, ge=0, le=200)]
 Outcome = Literal["passed", "failed", "not assessed", "error"]
 
 
+class PhpSourceReview(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    files: int = Field(ge=1, le=128)
+    output_encoding: int = Field(ge=0, le=10000)
+    query_construction: int = Field(ge=0, le=10000)
+    resource_destination: int = Field(ge=0, le=10000)
+    dynamic_code: int = Field(ge=0, le=10000)
+
+
 class AccessReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
     test_anonymous_denied: Outcome

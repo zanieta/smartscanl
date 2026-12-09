@@ -21,7 +21,7 @@ from scanner.web_scanner import run_web_scan
 from scanner.web_checks import missing_header_names
 from scanner.web_dependencies import LockedDependency, compare as compare_web_dependencies
 from scanner.composer_review import ComposerEvidence, compare_composer
-from scanner.capture_review import AccessReview, CaptureReview, ContractReview, IntegrityReview
+from scanner.capture_review import AccessReview, CaptureReview, ContractReview, IntegrityReview, PhpSourceReview
 from scanner.web_checks import parse_web_result, run_passive_checks, banner_to_targets, banner_version
 from agent.llm_agent import analyze_vulnerabilities, analyze_web_vulnerabilities
 from reports.formatter import format_report_data, format_web_report_data
@@ -112,6 +112,7 @@ class WebScanRequest(BaseModel):
     contract_review: ContractReview | None = None
     integrity_review: IntegrityReview | None = None
     access_review: AccessReview | None = None
+    php_source_review: PhpSourceReview | None = None
     locked_dependencies: list[LockedDependency] = Field(default_factory=list,max_length=2)
     composer_evidence: ComposerEvidence | None = None
     pages: list[str] = Field(default_factory=list,max_length=3)
@@ -904,6 +905,7 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
     parsed["contract_review"] = request.contract_review.model_dump(exclude_unset=True) if request.contract_review else None
     parsed["integrity_review"] = request.integrity_review.model_dump(exclude_none=True) if request.integrity_review else None
     parsed["access_review"] = request.access_review.model_dump(exclude_none=True) if request.access_review else None
+    parsed["php_source_review"] = request.php_source_review.model_dump() if request.php_source_review else None
     web_findings = run_passive_checks(parsed)
 
     db = SessionLocal()

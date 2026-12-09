@@ -4,13 +4,21 @@ This is the **local** Section 2.1 candidate, not a claim about the installed rem
 
 | Requirement | What the candidate actually does | Limit |
 |---|---|---|
-| SQLi, XSS, CSRF, SSRF and access boundaries | Imports deployment-specific control-test results and distinguishes failed, passed and unmeasured controls. | No independent verification of arbitrary application logic from a URL. |
+| SQLi, XSS, CSRF, SSRF and access boundaries | Offline PHP token review flags selected direct request-input patterns in query, output and resource expressions. Imports deployment-specific control-test results and distinguishes failed, passed and unmeasured controls. | The token checks do not track indirect data flows or prove exploitability. CSRF and access enforcement require application-specific evidence. |
 | TLS, certificates and headers | Records the negotiated protocol/cipher, certificate and selected header/cookie weaknesses. | One handshake is not all supported configurations. |
 | Pages, forms, parameters and APIs | Reads the submitted page and up to three explicitly approved, linked same-origin paths; inventories markup and references. | Does not inventory every client-rendered or authenticated route. |
 | Exposed files and sensitive information | Classifies selected markers in owner-supplied public response captures and distinguishes filenames from body evidence. | A historical capture is not proof of current public exposure. |
 | Components and outdated versions | Reviews selected client-library fingerprints, lockfiles and native Composer advisories. An enrolled application can refresh and upload sanitized summaries; private PHP web-process and installed-manifest evidence are optional. | Coverage depends on release inputs, registry results and an enrolled host. |
 | Authentication, sessions, uploads and REST/GraphQL | Checks selected cookie settings, declared API contracts and imported owner tests of actual enforcement. | A declared policy is not an enforced policy. Requires application-specific test coverage. |
-| Suspicious files and potential webshells | Compares owner-supplied baseline/current hashes and counts exact matches against trusted known-malicious hashes. | Does not identify unknown or modified malware. |
+| Suspicious files and potential webshells | Compares baseline/current hashes, counts known-malicious hash matches and flags direct request input in PHP dynamic evaluation for manual review, even without a known hash. | Not a general-purpose malware detector; other implementations and obfuscated code can be missed. |
+
+### Offline PHP source review
+
+On a trusted project host with PHP 8 CLI and the tokenizer extension, run:
+
+    php /path/to/smartscanl/scripts/php_source_review.php src/View.php src/Repository.php > source-review.json
+
+Supply explicit regular files from the matching release. No network, project autoloading, project execution, or recursive traversal is used. Keep the output only after a successful exit. To review a signal locally, use its 1-based input number and line. In **Web Scan → Optional deployment evidence**, select the JSON. Only counts enter the HTML/JSON report; the source, file paths and line numbers stay local. Signals are not included in confirmed vulnerability totals. Limits: 128 inputs, 1 MiB each, 16 MiB total.
 
 ## Try the candidate
 

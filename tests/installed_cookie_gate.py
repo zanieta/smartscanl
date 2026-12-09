@@ -51,9 +51,11 @@ def run(mode):
             assert login.status_code==303 and login.headers["location"]=="/"
             csrf=re.search(r'name="csrf-token" content="([^"]+)"',client.get("/web").text).group(1)
             ids=set()
-            for _ in range(2):
+            for attempt in range(2):
+                evidence = {"php_source_review":dict(files=2,output_encoding=1,query_construction=0,
+                            resource_destination=0,dynamic_code=0)} if attempt==0 else {}
                 result=client.post("/scan-web",headers={"X-CSRF-Token":csrf},json={
-                    "url":f"http://10.254.254.2:{server.server_port}/", "token":token})
+                    "url":f"http://10.254.254.2:{server.server_port}/", "token":token, **evidence})
                 result.raise_for_status()
                 sid=result.json()["scan_id"]
                 ids.add(sid)
@@ -64,6 +66,8 @@ def run(mode):
                     assert view.status_code==200 and marker not in view.text
                     assert "SameSite=None without Secure" in view.text and "invalid SameSite" in view.text
                 findings=[f for f in saved.json()["findings"] if f["cve_id"].startswith("WEB-COOKIE-")]
+                assert saved.json().get("php_source_review")==evidence.get("php_source_review")
+                assert ('aria-label="PHP source review"' in html.text)==(attempt==0)
                 assert len(findings)==2 and "qa_control" not in str(findings)
             assert len(ids)==2 and all(client.get("/web-report/"+sid).status_code==200 for sid in ids)
         finally:

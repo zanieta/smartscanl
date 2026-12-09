@@ -13,6 +13,7 @@ candidate=$(git -C "$repo" rev-parse --verify --end-of-options "$2^{commit}")
 case ${4:-rc10} in
     rc9) previous=c6088a62c3a5ee781eb90954446341def410c381; baseline=2026.10.20-rc9;;
     rc10) previous=b762e1fb1732e4d8d5d257c816874188a4a1a9f1; baseline=2026.11.29-rc10;;
+    rc11) previous=61c0928f2c61eccd7ad28a4771bfbe0f9f0c4235; baseline=2026.12.01-rc11;;
     *) echo "Unknown upgrade baseline" >&2; exit 2;;
 esac
 [[ $(git -C "$repo" show "$previous:VERSION") == "$baseline" ]]
