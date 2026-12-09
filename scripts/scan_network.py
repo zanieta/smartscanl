@@ -59,7 +59,14 @@ def run(run_id, bind=engine):
     started = time.monotonic()
     with bind.connect() as connection:
         if not connection.execute(text('SELECT pg_try_advisory_lock(:key)'), {'key': LOCK_ID}).scalar_one():
-            connection.rollback()
+            # No worker will retry this in-process task. Only retire our pending row.
+            changed = connection.execute(NetworkScanRun.__table__.update().where(
+                NetworkScanRun.id == run_id, NetworkScanRun.status == 'queued'
+            ).values(status='interrupted', stage='not started', finished_at=now(),
+                     error='Another network operation was busy. No probes were sent by this request.')).rowcount
+            connection.commit()
+            if changed:
+                log.warning('Network workflow did not start run=%s reason=lock_busy', run_id)
             return
         connection.commit()
         try:
@@ -127,5 +134,12 @@ def run(run_id, bind=engine):
                 row.finished_at = now()
                 db.commit()
         finally:
-            connection.execute(text('SELECT pg_advisory_unlock(:key)'), {'key': LOCK_ID})
-            connection.commit()
+            # Session-level locks survive a transaction rollback and pooled check-in.
+            # A broken transaction must not prevent release or strand the lock in the pool.
+            try:
+                connection.rollback()
+                connection.execute(text('SELECT pg_advisory_unlock(:key)'), {'key': LOCK_ID})
+                connection.commit()
+            except Exception:
+                connection.invalidate()
+                raise

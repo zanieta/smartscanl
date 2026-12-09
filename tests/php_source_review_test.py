@@ -3,7 +3,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import tempfile
 import shutil
 import pytest
 
@@ -37,6 +36,12 @@ echo htmlspecialchars($_GET['name']);
 $db->query('SELECT 1');
 """)
     assert safe.returncode==0 and json.loads(safe.stdout)["files"][0]["signals"]==[]
+    extra=run("""<?php
+$db->query('placeholder' . $_POST['suffix']);
+eval(base64_decode(''));
+""")
+    assert json.loads(extra.stdout)["files"][0]["signals"]==[
+        {"rule":"review-query-construction","line":2},{"rule":"review-dynamic-code","line":3}]
     assert run("<?php echo (").returncode==2
     assert run(" "*1048577).returncode==2
     assert subprocess.run([*php,str(script),"php://stdin"],capture_output=True).returncode==2

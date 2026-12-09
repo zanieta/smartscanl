@@ -23,6 +23,15 @@ function reviewSource(string $source): array {
             $rule = 'review-output-encoding';
         } elseif ($type === T_EVAL && $next === '(' && $isInput($arg)) {
             $rule = 'review-dynamic-code';
+        } elseif ($type === T_EVAL && $next === '(' && is_array($arg) && $arg[0]===T_STRING &&
+            in_array(strtolower($arg[1]),['base64_decode','gzinflate','gzuncompress'],true) &&
+            ($tokens[$i+3] ?? null)==='(') {
+            $rule = 'review-dynamic-code';
+        } elseif ($type === T_STRING && strtolower($name)==='query' && $next==='(' &&
+            is_array($tokens[$i-1] ?? null) && $tokens[$i-1][0]===T_OBJECT_OPERATOR &&
+            is_array($arg) && $arg[0]===T_CONSTANT_ENCAPSED_STRING &&
+            ($tokens[$i+3] ?? null)==='.' && $isInput($tokens[$i+4] ?? null)) {
+            $rule = 'review-query-construction';
         } elseif ($type === T_STRING && $next === '(' && $isInput($arg)) {
             $prev = $tokens[$i-1] ?? null;
             $method = is_array($prev) && $prev[0] === T_OBJECT_OPERATOR;
@@ -49,4 +58,6 @@ foreach (array_slice($argv,1) as $index => $path) {
     try { $rows[] = ['input'=>$index+1,'signals'=>reviewSource($data)]; }
     catch (ParseError $e) { fwrite(STDERR,"Unsupported PHP syntax at input ".($index+1).".\n"); exit(2); }
 }
-echo json_encode(['format'=>'security360-php-source-1','files'=>$rows],JSON_THROW_ON_ERROR)."\n";
+$json=json_encode(['format'=>'security360-php-source-1','files'=>$rows],JSON_THROW_ON_ERROR);
+if (strlen($json)>=2097152) { fwrite(STDERR,"Report exceeds import limit; select fewer files.\n"); exit(2); }
+echo $json."\n";
