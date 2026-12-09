@@ -98,9 +98,10 @@ sed -i -e 's/^WEB_SCAN_ALLOW_PRIVATE=.*/WEB_SCAN_ALLOW_PRIVATE=1/' \
 sed -i -e '/^NETWORK_DISCOVERY_ENABLED=/d' -e '/^NETWORK_DISCOVERY_CIDRS=/d' /run/section21-cookie.env
 printf '%s\n' 'NETWORK_DISCOVERY_ENABLED=1' 'NETWORK_DISCOVERY_CIDRS=10.254.254.2/32' >>/run/section21-cookie.env
 # Rehearsal only: exercise the real queue and database with zero network probes.
-printf '%s\n' '#!/bin/sh' 'sleep 2' 'printf "%s\n" "<nmaprun/>"' >/run/section21-empty-inventory
-chmod 0755 /run/section21-empty-inventory
-printf '%s\n' '[Service]' 'BindReadOnlyPaths=/run/section21-empty-inventory:/usr/bin/nmap' 'BindReadOnlyPaths=/run/section21-cookie.env:/opt/vulnsense/.env' >/run/systemd/system/vulnsense.service.d/cookie.conf
+install -d -m 0755 /opt/section21-fixture-bin
+printf '%s\n' '#!/bin/sh' 'sleep 2' 'printf "%s\n" "<nmaprun/>"' >/opt/section21-fixture-bin/nmap
+chmod 0755 /opt/section21-fixture-bin/nmap
+printf '%s\n' '[Service]' 'Environment="PATH=/opt/section21-fixture-bin:/usr/local/bin:/usr/bin:/bin"' 'BindReadOnlyPaths=/run/section21-cookie.env:/opt/vulnsense/.env' 'IPAddressDeny=any' 'IPAddressAllow=localhost' 'IPAddressAllow=10.254.254.2/32' >/run/systemd/system/vulnsense.service.d/cookie.conf
 systemctl daemon-reload && systemctl restart vulnsense
 curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://localhost/login >/dev/null
 PYTHONPATH=/opt/vulnsense .venv/bin/python /srv/candidate/tests/installed_cookie_gate.py "$mode"

@@ -50,6 +50,7 @@ for mode in "${modes[@]}"; do
         -nic user,model=virtio-net-pci -display none -serial "file:$mode.log" -monitor none -no-reboot
     grep -F "SECURITY360-QA $mode PASS installed version" "$mode.log" || {
         grep -F "SECURITY360-QA $mode " "$mode.log" | tail -4 >&2 || true
+        grep -E 'File ".*/installed_cookie_gate\.py", line [0-9]+, in |AssertionError: network gate: status=[a-z]+, count=[0-9]+|Network workflow failed type=[A-Za-z]+' "$mode.log" | tail -3 >&2 || true
         exit 1
     }
     if [[ -n ${QA_BROWSER_BUNDLE:-} ]]; then
