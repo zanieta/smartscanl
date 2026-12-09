@@ -12,6 +12,10 @@ finish() {
     code=$?
     if ((code)); then
         say "FAIL at $stage (exit $code)"
+        # Report only the assertion location, never credentials or HTTP bodies.
+        grep -E 'File ".*/installed_cookie_gate\.py", line [0-9]+, in ' /root/qa-install.log | tail -1 >/dev/ttyS0 || true
+        grep -E '^AssertionError: network gate: status=[a-z]+, count=[0-9]+$' /root/qa-install.log | tail -1 >/dev/ttyS0 || true
+        journalctl -u vulnsense.service -o cat --no-pager | grep -oE 'Network workflow failed type=[A-Za-z]+' | tail -1 >/dev/ttyS0 || true
         grep -E 'ERROR: (No matching distribution|Could not find a version)|Failed to fetch|Unable to locate package|curl: \([0-9]+\)|does not support|requires zstd' /root/qa-install.log | tail -5 >/dev/ttyS0 || true
     fi
     sync

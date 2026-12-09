@@ -102,7 +102,8 @@ def run(mode):
                     with SessionLocal() as db:
                         row=db.get(NetworkScanRun,rid)
                         if row and row.status not in ("queued","running"):
-                            assert row.status=="completed" and row.results==[]
+                            assert row.status=="completed" and row.results==[], (
+                                f"network gate: status={row.status!s}, count={len(row.results)}")
                             break
                     time.sleep(.15)
                 else:
