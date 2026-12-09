@@ -3,6 +3,7 @@ import re
 import secrets
 import socket
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread, Event
@@ -86,6 +87,27 @@ def run(mode):
                 assert ('aria-label="PHP source review"' in html.text)==(attempt==0)
                 assert len(findings)==2 and "qa_control" not in str(findings)
             assert len(ids)==2 and all(client.get("/web-report/"+sid).status_code==200 for sid in ids)
+            # Same installed worker, no restart; the guest replaces only the external
+            # discovery executable with a delayed empty result. No devices are contacted.
+            from db.models import NetworkScanRun
+            jobs=set()
+            for _ in range(2):
+                response=client.post("/api/network-scans",headers={"X-CSRF-Token":csrf},json={
+                    "networks":["10.254.254.2/32"],"approval":"SCAN_APPROVED_SUBNETS"})
+                assert response.status_code==202, response.status_code
+                rid=response.json()["run_id"]
+                jobs.add(rid)
+                assert client.get("/admin/network",timeout=3).status_code==200
+                for _ in range(80):
+                    with SessionLocal() as db:
+                        row=db.get(NetworkScanRun,rid)
+                        if row and row.status not in ("queued","running"):
+                            assert row.status=="completed" and row.results==[]
+                            break
+                    time.sleep(.15)
+                else:
+                    raise AssertionError("Network job did not finish")
+            assert len(jobs)==2
         finally:
             server.shutdown()
             worker.join(3)

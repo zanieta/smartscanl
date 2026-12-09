@@ -7,6 +7,35 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 
+def test_orphan_recovery_protects_recent_queue(monkeypatch):
+    url=os.getenv("TEST_DATABASE_URL")
+    if not url: pytest.skip("requires isolated PostgreSQL")
+    assert make_url(url).database=="vulnsense_test"
+    from sqlalchemy.schema import CreateTable
+    from db.models import NetworkScanRun,DiscoveryRun
+    from scripts import scan_network as worker
+    monkeypatch.setenv("NETWORK_DISCOVERY_ENABLED","1")
+    monkeypatch.setenv("NETWORK_DISCOVERY_CIDRS","10.254.254.2/32")
+    scope=["10.254.254.2/32"]
+    bind=create_engine(url,pool_size=1,max_overflow=0)
+    try:
+        with bind.begin() as conn:
+            for model in (DiscoveryRun,NetworkScanRun):
+                ddl=str(CreateTable(model.__table__).compile(dialect=conn.dialect))
+                conn.exec_driver_sql(ddl.replace("CREATE TABLE","CREATE TEMP TABLE",1))
+        with Session(bind) as db:
+            db.add(NetworkScanRun(id="lost",status="running",stage="started",started_at=worker.now(),
+                                  operator_id=1,networks=scope,results=[]))
+            db.commit()
+        first=worker.enqueue(scope,1,bind=bind)
+        assert first and worker.enqueue(scope,1,bind=bind) is None
+        with Session(bind) as db:
+            assert db.get(NetworkScanRun,"lost").status=="interrupted"
+            assert db.get(NetworkScanRun,first).status=="queued"
+    finally:
+        bind.dispose()
+
+
 def test_worker_busy_does_not_leave_queued_job(monkeypatch):
     url = os.getenv("TEST_DATABASE_URL")
     if not url:

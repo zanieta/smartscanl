@@ -38,13 +38,17 @@ def enqueue(networks, operator_id, profile_id='', bind=engine):
         if not connection.execute(text('SELECT pg_try_advisory_xact_lock(:key)'), {'key': LOCK_ID}).scalar_one():
             return None
         with Session(bind=connection) as db:
-            cutoff = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
+            # The shared operation lock is ours: no running worker can still own
+            # these rows. Allow a short handoff window for a just-queued task.
+            cutoff = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
             active = db.query(NetworkScanRun).filter(NetworkScanRun.status.in_(['queued', 'running']))
-            active.filter(NetworkScanRun.started_at < cutoff).update(
-                {'status': 'interrupted', 'finished_at': now(), 'stage': 'interrupted'})
-            discovery_cutoff = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
-            if active.filter(NetworkScanRun.started_at >= cutoff).first() or db.query(DiscoveryRun).filter(
-                    DiscoveryRun.status.in_(['queued', 'running']), DiscoveryRun.started_at >= discovery_cutoff).first():
+            active.filter((NetworkScanRun.status=='running') | (NetworkScanRun.started_at < cutoff)).update(
+                {'status': 'interrupted', 'finished_at': now(), 'stage': 'interrupted',
+                 'error':'Worker no longer owns this job.'}, synchronize_session=False)
+            discovery = db.query(DiscoveryRun).filter(DiscoveryRun.status.in_(['queued','running']))
+            discovery.filter((DiscoveryRun.status=='running') | (DiscoveryRun.started_at < cutoff)).update(
+                {'status':'interrupted','finished_at':now()}, synchronize_session=False)
+            if active.first() or discovery.first():
                 connection.rollback()
                 return None
             run_id = str(uuid.uuid4())

@@ -290,6 +290,8 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                 icon=page.request.get(base+"/static-dashboard/icon.svg")
                 assert icon.ok and "<svg" in icon.text()
                 user.id,user.role=1,"admin"
+                monkeypatch.setenv("NETWORK_DISCOVERY_ENABLED","1")
+                monkeypatch.setenv("NETWORK_DISCOVERY_CIDRS","10.254.254.2/32")
                 for width in (375,768,1280,1440):
                     page.set_viewport_size({"width":width,"height":900})
                     for path,label in (("/pc","PC Scan"),("/web","Web Scan"),("/web/history","Web Scan"),("/reassessment-requests","Assets"),("/clients","Clients"),
@@ -297,6 +299,19 @@ def test_workspace_browser(workspace,tenant_env,tmp_path,monkeypatch):
                         page.goto(base+path,wait_until="networkidle")
                         assert page.locator("nav [aria-current=page]").text_content()==label
                         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"),(width,path)
+                        if path=="/admin/network" and width==375:
+                            accepted=[]
+                            def accept(route):
+                                accepted.append(route.request.post_data_json)
+                                route.fulfill(status=202,content_type="application/json",body='{"run_id":"fixture"}')
+                            page.route("**/api/network-scans",accept)
+                            page.locator('input[name="scan-subnet"]').first.check()
+                            for n in (1,2):
+                                page.locator("#network-consent").check()
+                                page.locator("#scan-network").click()
+                                page.wait_for_function("!document.querySelector('#scan-network').disabled && !document.querySelector('#network-consent').checked")
+                                assert len(accepted)==n
+                            page.unroute("**/api/network-scans",accept)
                         if path=="/web":
                             href=page.get_by_role("link",name="Composer deployments").get_attribute("href")
                             page.goto(base+href,wait_until="networkidle")

@@ -113,9 +113,12 @@ document.getElementById('scan-network').addEventListener('click', async () => {
                 identity_profile_id:document.getElementById('network-profile').value.trim()})});
         const data = await response.json();
         if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Invalid scan request.');
-        status.textContent = 'Scan queued. Use Refresh results to follow discovery, identification and assessment.';
-    } catch (error) { status.textContent = error.message || 'Request failed; refresh before retrying.'; start.disabled = false; }
-    finally { document.getElementById('network-consent').checked = false; }
+        status.textContent = 'Scan accepted. Refresh results to see progress. When it finishes, you can scan again without restarting.';
+    } catch (error) { status.textContent = error.message || 'Request failed; refresh before retrying.'; }
+    finally {
+        start.disabled = false;
+        document.getElementById('network-consent').checked = false;
+    }
 });
 </script>
 {% endblock %}
