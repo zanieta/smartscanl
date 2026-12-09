@@ -113,6 +113,10 @@
 <section class="card card-pad" aria-label="PHP source review"><h2 class="section">PHP source review</h2>
 <p>{{ s.files }} selected files. Direct input patterns for review: output encoding {{ s.output_encoding }}, query construction {{ s.query_construction }}, resource destinations {{ s.resource_destination }}, dynamic code {{ s.dynamic_code }}.</p>
 <p>Inspect the reported lines in the local source-review output. These signals alone do not confirm a website vulnerability or malware.</p></section>{% endif %}
+{% if report.browser_coverage %}{% set b=report.browser_coverage %}
+<section class="card card-pad" aria-label="Browser coverage"><h2 class="section">Owner-run browser coverage</h2>
+<p>Release {{ b.release }}: {{ b.rendered }} rendered · {{ b.login_required }} require login · {{ b.unverified }} unverified.</p>
+<p>{{ 'Partial coverage.' if b.login_required or b.unverified else 'All selected routes rendered.' }} This measures page coverage, not vulnerabilities.</p></section>{% endif %}
 {% if report.access_review %}
 <section class="card card-pad" aria-label="Application access tests"><h2>Application access tests</h2>
 <p>Reported by the application owner’s test suite, not independently verified on the live site. Failed tests need review and do not change the vulnerability count.</p><dl>
@@ -123,9 +127,10 @@
 {% if loop.first %}<h3>Additional application tests</h3><dl>{% endif %}
 <dt>{{ label }}</dt><dd>{{ report.access_review[key] }}</dd>
 {% if loop.last %}</dl>{% endif %}{% endfor %}
-<p>Unlisted controls were not assessed. For uploads, compare rejection tests with a successful allowed upload.</p></section>{% endif %}
+<p>Deployment release: {{ report.access_review.release or 'not supplied' }}. Unlisted controls were not assessed. For uploads, compare rejection tests with a successful allowed upload.</p></section>{% endif %}
 {% if report.integrity_review %}{% set ir=report.integrity_review %}
 <section class="card card-pad" aria-label="Deployment integrity"><h2 class="section">Deployment integrity</h2>
+<p>Manifest release: {{ ir.release or 'not supplied' }}.</p>
 <p>Owner-supplied manifests: {{ ir.added }} added, {{ ir.changed }} changed, {{ ir.missing }} missing, {{ ir.unchanged }} unchanged.</p>
 {% if ir.known_digest_matches is defined and ir.known_digest_matches is not none %}<p>Current files matching the supplied known-malicious SHA-256 list: {{ ir.known_digest_matches }}. Verify matches against the source of that list. Modified or unknown malware may not match.</p>{% endif %}
 <p>Added or changed server-script filenames: {{ ir.script_differences }}. Review differences against the release record. A changed script is not proof of a webshell, and matching manifests do not prove a clean host.</p></section>{% endif %}

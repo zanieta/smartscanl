@@ -175,6 +175,7 @@ def format_web_report_data(scan_id: str, parsed: Dict[str, Any], web_findings: L
         "integrity_review":parsed.get("integrity_review"),
         "access_review":parsed.get("access_review"),
         "php_source_review":parsed.get("php_source_review"),
+        "browser_coverage":parsed.get("browser_coverage"),
         "cves_found": len(cves_found),
         "critical_count": critical_count,
         "high_count": high_count,

@@ -4,6 +4,18 @@ global.window={};
 for(const file of ['exposure','contract','integrity']) require('../static/'+file+'-review.js');
 const file=obj=>({size:100,text:async()=>JSON.stringify(obj)});
 const url='https://example.invalid/';
+test('release baseline separates a reviewed vendor update, unexpected file and indicator',async()=>{
+    const trusted={path:'vendor.php',sha256:'a'.repeat(64)}, indicator='b'.repeat(64);
+    const items=[];
+    const counts=await window.Security360Integrity(file({release:'deploy-2',expected:[trusted],
+        current:[trusted,{path:'unknown.php',sha256:'c'.repeat(64)},{path:'sample.txt',sha256:indicator}],
+        known_malicious_sha256:[indicator]}),(path,reason)=>items.push({path,reason}));
+    assert.equal(counts.known_digest_matches,1);
+    assert.equal(counts.script_differences,1);
+    assert.deepEqual(items,[{path:'unknown.php',reason:'added since release'},
+                            {path:'sample.txt',reason:'indicator match: verify source'}]);
+    assert.ok(!JSON.stringify(counts).includes('unknown.php'));
+});
 function response(name,mimeType,text,extras={}) {
     return {request:{url:url+name,method:'GET',headers:[],cookies:[]},
         response:{status:200,content:{mimeType,text,...extras}}};

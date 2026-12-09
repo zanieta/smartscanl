@@ -19,6 +19,9 @@ def test_access_import_rejects_ambiguous_evidence():
         def suite(cases, origin="https://fixture.example"):
             return f'<testsuite name="security360.access@{origin}">{cases}</testsuite>'
         case = '<testcase name="test_other_user_denied"/>'
+        meta='<properties><property name="security360.release" value="qa-2"/></properties>'
+        assert read(suite(meta+case))["release"]=="qa-2"
+        assert "error" in read(suite(meta+meta+case))
         for invalid in [suite(case, "https://other.example"), suite(case+case),
                         suite(""), suite(case)[:-3], "<!DOCTYPE test>"+suite(case)]:
             assert "error" in read(invalid)

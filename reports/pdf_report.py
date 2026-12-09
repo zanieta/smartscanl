@@ -473,6 +473,10 @@ def build_pdf(report: Dict[str, Any], scan_type: str = "web") -> bytes:
     ]))
     story.append(gt)
 
+    if scan_type == "web" and report.get("browser_coverage"):
+        b = report["browser_coverage"]
+        story.append(Paragraph(f"Owner-run browser scope ({b['release']}): {b['rendered']} rendered; "
+                               f"{b['login_required']} require login; {b['unverified']} unverified.", styles["Body"]))
     if scan_type == "web" and report.get("access_review"):
         allowed = {"passed", "failed", "error", "not assessed"}
         labels = {

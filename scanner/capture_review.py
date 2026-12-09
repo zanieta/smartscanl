@@ -7,6 +7,21 @@ Count = Annotated[int, Field(strict=True, ge=0, le=200)]
 Outcome = Literal["passed", "failed", "not assessed", "error"]
 
 
+class BrowserCoverage(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    origin: str = Field(min_length=1, max_length=512)
+    release: str = Field(pattern=r"^[A-Za-z0-9._-]{1,64}$")
+    rendered: Count
+    login_required: Count
+    unverified: Count
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if not 1 <= self.rendered + self.login_required + self.unverified <= 20:
+            raise ValueError("Expected 1 to 20 approved browser routes")
+        return self
+
+
 class PhpSourceReview(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     files: int = Field(ge=1, le=128)
@@ -18,6 +33,7 @@ class PhpSourceReview(BaseModel):
 
 class AccessReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    release: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,64}$")
     test_anonymous_denied: Outcome
     test_other_user_denied: Outcome
     test_signed_out_denied: Outcome
@@ -58,6 +74,7 @@ FileCount = Annotated[int, Field(strict=True, ge=0, le=5000)]
 
 class IntegrityReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    release: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._-]{1,64}$")
     added: FileCount
     changed: FileCount
     missing: FileCount

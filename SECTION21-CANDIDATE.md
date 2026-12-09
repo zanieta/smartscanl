@@ -12,6 +12,8 @@ This is the **local** Section 2.1 candidate, not a claim about the installed rem
 | Authentication, sessions, uploads and REST/GraphQL | Checks selected cookie settings, declared API contracts and imported owner tests of actual enforcement. | A declared policy is not an enforced policy. Requires application-specific test coverage. |
 | Suspicious files and potential webshells | Compares baseline/current hashes, counts known-malicious hash matches and flags direct request input in PHP dynamic evaluation for manual review, even without a known hash. | Not a general-purpose malware detector; other implementations and obfuscated code can be missed. |
 
+For explicitly approved signed-in or JavaScript-rendered routes, release-bound control evidence and the administrator's private file-review list, see [Website coverage](WEBSITE-COVERAGE.md). This owner-run route check supplements the public URL scan; it does not automatically enumerate protected routes.
+
 ### Offline PHP source review
 
 On a trusted project host with PHP 8 CLI and the tokenizer extension, run:

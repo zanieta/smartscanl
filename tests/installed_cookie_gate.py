@@ -61,6 +61,16 @@ def run(mode):
             for attempt in range(2):
                 evidence = {"php_source_review":dict(files=2,output_encoding=1,query_construction=0,
                             resource_destination=0,dynamic_code=0)} if attempt==0 else {}
+                if not attempt:
+                    evidence.update(browser_coverage=dict(origin=f"http://10.254.254.2:{server.server_port}",release="qa",rendered=1,login_required=1,unverified=0),
+                        access_review=dict(release="qa",test_anonymous_denied="passed",test_other_user_denied="failed",
+                                           test_signed_out_denied="not assessed"),
+                        integrity_review=dict(release="qa",added=1,changed=0,missing=0,unchanged=1,
+                                              script_differences=1,known_digest_matches=0))
+                    mismatch={**evidence,"browser_coverage":{**evidence["browser_coverage"],"release":"old"}}
+                    rejected=client.post("/scan-web",headers={"X-CSRF-Token":csrf},json={
+                        "url":f"http://10.254.254.2:{server.server_port}/","token":token,**mismatch})
+                    assert rejected.status_code==422
                 with ThreadPoolExecutor(max_workers=1) as executor:
                     pending=executor.submit(client.post,"/scan-web",headers={"X-CSRF-Token":csrf},json={
                         "url":f"http://10.254.254.2:{server.server_port}/", "token":token, **evidence})
@@ -84,6 +94,9 @@ def run(mode):
                     assert "SameSite=None without Secure" in view.text and "invalid SameSite" in view.text
                 findings=[f for f in saved.json()["findings"] if f["cve_id"].startswith("WEB-COOKIE-")]
                 assert saved.json().get("php_source_review")==evidence.get("php_source_review")
+                for key in ("access_review","browser_coverage","integrity_review"):
+                    assert saved.json().get(key)==evidence.get(key)
+                assert ("Partial coverage." in html.text)==(attempt==0)
                 assert ('aria-label="PHP source review"' in html.text)==(attempt==0)
                 assert len(findings)==2 and "qa_control" not in str(findings)
             assert len(ids)==2 and all(client.get("/web-report/"+sid).status_code==200 for sid in ids)

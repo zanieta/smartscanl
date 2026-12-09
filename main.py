@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response, RedirectResp
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from dotenv import load_dotenv
 
 from scanner.nmap_scanner import run_scan
@@ -21,7 +21,7 @@ from scanner.web_scanner import run_web_scan
 from scanner.web_checks import missing_header_names
 from scanner.web_dependencies import LockedDependency, compare as compare_web_dependencies
 from scanner.composer_review import ComposerEvidence, compare_composer
-from scanner.capture_review import AccessReview, CaptureReview, ContractReview, IntegrityReview, PhpSourceReview
+from scanner.capture_review import AccessReview, BrowserCoverage, CaptureReview, ContractReview, IntegrityReview, PhpSourceReview
 from scanner.web_checks import parse_web_result, run_passive_checks, banner_to_targets, banner_version
 from agent.llm_agent import analyze_vulnerabilities, analyze_web_vulnerabilities
 from reports.formatter import format_report_data, format_web_report_data
@@ -107,6 +107,7 @@ class ScanRequest(BaseModel):
 
 
 class WebScanRequest(BaseModel):
+    browser_coverage: BrowserCoverage | None = None
     url: str
     capture_review: CaptureReview | None = None
     contract_review: ContractReview | None = None
@@ -117,6 +118,27 @@ class WebScanRequest(BaseModel):
     composer_evidence: ComposerEvidence | None = None
     pages: list[str] = Field(default_factory=list,max_length=3)
     token: str = ""
+
+    @model_validator(mode="after")
+    def same_evidence_release(self):
+        if self.browser_coverage:
+            from urllib.parse import urlsplit
+            target = urlsplit(self.url if "://" in self.url else "https://"+self.url)
+            scheme=target.scheme.lower()
+            host=(target.hostname or "").lower()
+            if ":" in host:
+                host=f"[{host}]"
+            port=target.port
+            origin=f"{scheme}://{host}"
+            if port and (scheme,port) not in {("http",80),("https",443)}:
+                origin+=f":{port}"
+            if scheme not in {"https","http"} or not host or self.browser_coverage.origin != origin:
+                raise ValueError("Browser evidence must match the target origin")
+        releases = {r.release for r in (self.browser_coverage,self.access_review,self.integrity_review)
+                    if r and r.release}
+        if len(releases)>1:
+            raise ValueError("Browser, application test and integrity evidence must match one release")
+        return self
 
 
 class RiskStatusRequest(BaseModel):
@@ -901,6 +923,7 @@ def create_web_scan(request: WebScanRequest, http_request: Request, user: User =
         raise HTTPException(status_code=422, detail=f"Target not reachable or scan failed: {e}")
 
     parsed = parse_web_result(raw)
+    parsed["browser_coverage"] = request.browser_coverage.model_dump() if request.browser_coverage else None
     parsed["capture_review"] = request.capture_review.model_dump(exclude_unset=True) if request.capture_review else None
     parsed["contract_review"] = request.contract_review.model_dump(exclude_unset=True) if request.contract_review else None
     parsed["integrity_review"] = request.integrity_review.model_dump(exclude_none=True) if request.integrity_review else None
