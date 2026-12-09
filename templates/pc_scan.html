@@ -99,7 +99,7 @@ presetSelect.addEventListener('change', (e) => {
 async function loadHistory() {
     const tbody = document.getElementById('history-body');
     try {
-        const data = await (await fetch('/api/scans')).json();
+        const data = await (await fetch('/api/scans?recent=20')).json();
         const scans = data.scans || [];
         if (!scans.length) {
             tbody.innerHTML = '<tr><td colspan="5"><div class="empty-state"><div class="big">No scans yet</div>Start a host scan on the left.</div></td></tr>';

@@ -5,7 +5,8 @@ import socket
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Thread, Event
+from concurrent.futures import ThreadPoolExecutor
 
 
 def run(mode):
@@ -21,8 +22,13 @@ def run(mode):
 
     marker = secrets.token_hex(16)
     token = secrets.token_urlsafe(24)
+    target_entered,allow_response=Event(),Event()
     class Site(BaseHTTPRequestHandler):
         def do_GET(self):
+            target_entered.set()
+            if not allow_response.wait(7):
+                self.send_error(503)
+                return
             self.send_response(200)
             self.send_header("Content-Type","text/html")
             self.send_header("Set-Cookie",f"qa_session={marker}; HttpOnly; SameSite=None")
@@ -54,8 +60,18 @@ def run(mode):
             for attempt in range(2):
                 evidence = {"php_source_review":dict(files=2,output_encoding=1,query_construction=0,
                             resource_destination=0,dynamic_code=0)} if attempt==0 else {}
-                result=client.post("/scan-web",headers={"X-CSRF-Token":csrf},json={
-                    "url":f"http://10.254.254.2:{server.server_port}/", "token":token, **evidence})
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    pending=executor.submit(client.post,"/scan-web",headers={"X-CSRF-Token":csrf},json={
+                        "url":f"http://10.254.254.2:{server.server_port}/", "token":token, **evidence})
+                    if attempt==0:
+                        try:
+                            assert target_entered.wait(5)
+                            assert client.get("/web",timeout=3).status_code==200
+                            assert client.get("/api/web-scans?recent=20",timeout=3).status_code==200
+                            assert not pending.done()
+                        finally:
+                            allow_response.set()
+                    result=pending.result(timeout=60)
                 result.raise_for_status()
                 sid=result.json()["scan_id"]
                 ids.add(sid)

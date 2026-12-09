@@ -1040,9 +1040,20 @@ def _report(user, kind, scan_id):
         return json.loads(row.payload)
 
 
-def _reports(user, kind):
+def _reports(user, kind, recent=None):
     with SessionLocal() as db:
-        rows = store.report_query(db, user, kind).order_by(store.Scan.created_at)
+        query = store.report_query(db, user, kind)
+        if recent is not None:
+            rows = query.order_by(store.Scan.created_at.desc(),store.Scan.scan_id.desc()).limit(recent).all()
+            entries = []
+            for row in reversed(rows):
+                report=json.loads(row.payload)
+                summary={k:report.get(k) for k in ("host","server","os","critical_count","high_count","cves_found")}
+                summary.update(scan_id=row.scan_id,summary=(report.get("summary") or "")[:200],
+                               finding_count=len(report.get("findings") or []))
+                entries.append(summary)
+            return {"scans":entries}
+        rows = query.order_by(store.Scan.created_at)
         return {"scans": [json.loads(row.payload) for row in rows]}
 
 
@@ -1374,17 +1385,17 @@ def ubuntu_export(scan_id: str, fmt: Literal["csv","json","pdf","xlsx"], user: U
 
 
 @app.get("/api/scans")
-async def list_scans(user: User = Depends(require_user_api)):
-    return _reports(user, "pc")
+def list_scans(user: User = Depends(require_user_api), recent: int | None = Query(None,ge=1,le=50)):
+    return _reports(user, "pc",recent)
 
 
 @app.get("/api/web-scans")
-async def list_web_scans(user: User = Depends(require_user_api)):
-    return _reports(user, "web")
+def list_web_scans(user: User = Depends(require_user_api), recent: int | None = Query(None,ge=1,le=50)):
+    return _reports(user, "web",recent)
 
 
 @app.get("/api/scans-by-client")
-async def api_scans_by_client(user: User = Depends(require_user_api)):
+def api_scans_by_client(user: User = Depends(require_user_api)):
     db = SessionLocal()
     try:
         return JSONResponse(content={"clients": store.scans_by_client(db, user)})
@@ -1412,13 +1423,13 @@ def delete_scan(scan_id: str, request: Request, user: User = Depends(require_adm
 # ===================== reports (login required) =====================
 
 @app.get("/report/{scan_id}")
-async def get_report_json(scan_id: str, user: User = Depends(require_user_api)):
+def get_report_json(scan_id: str, user: User = Depends(require_user_api)):
     report = _report(user, "pc", scan_id)
     return report
 
 
 @app.get("/report/{scan_id}/html", response_class=HTMLResponse)
-async def get_report_html(request: Request, scan_id: str):
+def get_report_html(request: Request, scan_id: str):
     user = require_user(request)
     report = _report(user, "pc", scan_id)
     return templates.TemplateResponse(
@@ -1428,7 +1439,7 @@ async def get_report_html(request: Request, scan_id: str):
 
 
 @app.get("/report/{scan_id}/pdf")
-async def get_report_pdf(request: Request, scan_id: str):
+def get_report_pdf(request: Request, scan_id: str):
     user = require_user(request)
     report = _report(user, "pc", scan_id)
     pdf_bytes = build_pdf(report, scan_type="host")
@@ -1439,13 +1450,13 @@ async def get_report_pdf(request: Request, scan_id: str):
 
 
 @app.get("/web-report/{scan_id}")
-async def get_web_report_json(scan_id: str, user: User = Depends(require_user_api)):
+def get_web_report_json(scan_id: str, user: User = Depends(require_user_api)):
     report = _report(user, "web", scan_id)
     return report
 
 
 @app.get("/web-report/{scan_id}/html", response_class=HTMLResponse)
-async def get_web_report_html(request: Request, scan_id: str):
+def get_web_report_html(request: Request, scan_id: str):
     user = require_user(request)
     report = _report(user, "web", scan_id)
     with SessionLocal() as db:
@@ -1476,7 +1487,7 @@ def website_history_page(request: Request, before: int | None = Query(None, gt=0
 
 
 @app.get("/web-report/{scan_id}/pdf")
-async def get_web_report_pdf(request: Request, scan_id: str):
+def get_web_report_pdf(request: Request, scan_id: str):
     user = require_user(request)
     report = _report(user, "web", scan_id)
     pdf_bytes = build_pdf(report, scan_type="web")
